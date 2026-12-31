@@ -24,7 +24,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v39</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v40</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -72,6 +72,7 @@
       </section>
 
       <section id="inv" hidden>
+        <div class="panel alat" style="align-items:center"><b>Buat untuk bulan:</b><span class="alat" id="periodeInv"></span></div>
         <div class="panel" style="display:grid;gap:8px">
           <h3>Ambil nomor invoice</h3>
           <p id="catatanNomor">Memuat nomor...</p>
@@ -147,6 +148,7 @@
       </section>
 
       <section id="manual" hidden>
+        <div class="panel alat" style="align-items:center"><b>Buat untuk bulan:</b><span class="alat" id="periodeM"></span></div>
         <div class="panel" style="display:grid;gap:8px">
           <h3>Ambil nomor kwitansi (lembur dan tol satu antrian)</h3>
           <p id="mCatatan">Memuat nomor...</p>
