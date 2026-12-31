@@ -1172,7 +1172,7 @@ onKirim('#fSandi', async (d, f) => { await api('sandi.ganti', d); f.reset(); pes
 
 document.querySelectorAll('nav [data-h]').forEach(b => b.onclick = () => { buka(b.dataset.h); if (b.dataset.h === 'user') muatUser(); if (b.dataset.h === 'inv') muatInvoice(); });
 $('#burger').onclick = () => $('#menu').classList.toggle('buka');
-$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
+$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; faktur = []; fpUbah = {}; $('#tFp').innerHTML = ''; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
 $('#baru').onclick = () => formCustomer();
 $('#cari').oninput = () => { $('#tCust').dataset.awal = '1'; tabelCustomer(); };
 $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustomer(customer.find(c => c.CustomerID === id)); };
@@ -1196,7 +1196,7 @@ async function muatBayar() {
     `<tr><td>${esc(x.NoInvoice)}<td>${esc(x.Nama)}<td>${rp(x.PPh23)}<td><input value="${esc(x.NoBupot)}" placeholder="Belum diterima"><td><input type="date" value="${esc(x.TglBupot)}"><td><button data-id="${esc(x.InvoiceID)}">Simpan</button></tr>`).join('');
   pasangCariBupot(pph);
   tampilJadwal();
-  laporan(); tampilPPN(); tampilInvoice();
+  laporan(); tampilPPN(); tampilFP(); tampilInvoice();
 }
 function tabelBuka() {
   const nama = $('#bCust').value.trim().toLowerCase();
@@ -1296,7 +1296,7 @@ $('#tBupot').onclick = async e => {
   await api('bupot.simpan', { id, NoBupot: no.value, TglBupot: tgl.value });
   pesan('Bukti potong disimpan'); await muatBayar();
 };
-document.querySelectorAll('nav [data-h=bayar], nav [data-h=bupot], nav [data-h=jadwal], nav [data-h=lap], nav [data-h=ppn], nav [data-h=dash]')
+document.querySelectorAll('nav [data-h=bayar], nav [data-h=bupot], nav [data-h=jadwal], nav [data-h=lap], nav [data-h=ppn], nav [data-h=fp], nav [data-h=dash]')
   .forEach(b => b.addEventListener('click', muatBayar));
 
 /* Pengingat WA */
@@ -1778,14 +1778,15 @@ function cekHarga(rows) {
 /* ---------- Laporan PPN ---------- */
 let rekonPPN = [], ppnRekap = [], ppnRinci = [];
 const KODE_PPN = ['04', '05', '08'];
-// Kode 04 memakai DPP nilai lain 11/12 dari nilai jasa
-const dpp = x => x.KodePajak === '04' ? Math.floor(Number(x.NilaiJasa) * 11 / 12) : Number(x.NilaiJasa);
+// Kode 04 dan 08 memakai DPP nilai lain 11/12 dari nilai jasa; PPN kode 08 dibebaskan (tidak ditagih)
+const dpp = x => x.KodePajak === '05' ? Number(x.NilaiJasa) : Math.round(Number(x.NilaiJasa) * 11 / 12);
+const ppnFaktur = x => x.KodePajak === '08' ? Math.round(Number(x.NilaiJasa) * 11 / 100) : Number(x.PPN || 0);
 $('#pBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
 function tampilPPN() {
   if (!saya || saya.Peran !== 'Supervisor') return;
   const bln = $('#pBulan').value;
   const daftar = invoice.filter(x => x.Status !== 'Batal' && x.Tanggal.slice(0, 7) === bln).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
-  const jumlah = d => [d.length, total(d, x => x.NilaiJasa), total(d, dpp), total(d, x => x.PPN), total(d, x => x.TotalTagihan)];
+  const jumlah = d => [d.length, total(d, x => x.NilaiJasa), total(d, dpp), total(d, ppnFaktur), total(d, x => x.TotalTagihan)];
   const selisih = v => v === null ? '-' : v === 0 ? '<span class="lunas">✔ Cocok</span>' : `<b style="color:#c0262d">${rp(v)}</b>`;
   ppnRekap = [['Kode pajak', 'Jumlah invoice', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan', 'DPP Coretax', 'PPN Coretax', 'Selisih DPP', 'Selisih PPN']];
   const baris = KODE_PPN.map(k => {
@@ -1794,17 +1795,19 @@ function tampilPPN() {
     const cd = c.DPP === undefined || c.DPP === '' ? null : Number(c.DPP), cp = c.PPN === undefined || c.PPN === '' ? null : Number(c.PPN);
     const sd = cd === null ? null : d - cd, sp = cp === null ? null : ppn - cp;
     ppnRekap.push([k, n, rp(nilai), rp(d), rp(ppn), rp(tot), cd === null ? '' : rp(cd), cp === null ? '' : rp(cp), sd === null ? '' : rp(sd), sp === null ? '' : rp(sp)]);
-    return `<tr data-kode="${k}"><td><b>${k}</b><td>${n}<td>${rp(nilai)}<td>${rp(d)}<td><b>${rp(ppn)}</b><td>${rp(tot)}<td><input data-c="DPP" inputmode="numeric" value="${cd === null ? '' : rp(cd)}" style="width:120px"><td><input data-c="PPN" inputmode="numeric" value="${cp === null ? '' : rp(cp)}" style="width:110px"><td>${selisih(sd)}<td>${selisih(sp)}<td><button type="button" data-rekon>Simpan</button></tr>`;
+    return `<tr data-kode="${k}"><td><b>${k}</b>${k === '08' ? '<br><small>PPN dibebaskan</small>' : ''}<td>${n}<td>${rp(nilai)}<td>${rp(d)}<td><b>${rp(ppn)}</b><td>${rp(tot)}<td><input data-c="DPP" inputmode="numeric" value="${cd === null ? '' : rp(cd)}" style="width:120px"><td><input data-c="PPN" inputmode="numeric" value="${cp === null ? '' : rp(cp)}" style="width:110px"><td>${selisih(sd)}<td>${selisih(sp)}<td><button type="button" data-rekon>Simpan</button></tr>`;
   }).join('');
   const s = jumlah(daftar);
-  ppnRekap.push(['TOTAL', s[0], rp(s[1]), rp(s[2]), rp(s[3]), rp(s[4]), '', '', '', '']);
+  const dipungut = total(daftar, x => x.PPN);
+  s[3] = dipungut;
+  ppnRekap.push(['TOTAL (PPN dipungut: 04 + 05)', s[0], rp(s[1]), rp(s[2]), rp(s[3]), rp(s[4]), '', '', '', '']);
   $('#tPpn').innerHTML = '<tr>' + ppnRekap[0].map(v => '<th>' + v).join('') + '<th></tr>' + baris +
-    `<tr><td><b>TOTAL</b><td><b>${s[0]}</b><td><b>${rp(s[1])}</b><td><b>${rp(s[2])}</b><td><b>${rp(s[3])}</b><td><b>${rp(s[4])}</b><td colspan="5"></tr>`;
+    `<tr><td><b>TOTAL</b><br><small>PPN dipungut 04+05</small><td><b>${s[0]}</b><td><b>${rp(s[1])}</b><td><b>${rp(s[2])}</b><td><b>${rp(s[3])}</b><td><b>${rp(s[4])}</b><td colspan="5"></tr>`;
   ppnRinci = [['Kode', 'No. Invoice', 'Tanggal', 'Customer', 'NPWP', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan']];
   KODE_PPN.forEach(k => {
     const d = daftar.filter(x => x.KodePajak === k);
     if (!d.length) return;
-    d.forEach(x => ppnRinci.push([k, x.NoInvoice, tglTampil(x.Tanggal), x.Nama, (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '', rp(x.NilaiJasa), rp(dpp(x)), rp(x.PPN || 0), rp(x.TotalTagihan)]));
+    d.forEach(x => ppnRinci.push([k, x.NoInvoice, tglTampil(x.Tanggal), x.Nama, (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '', rp(x.NilaiJasa), rp(dpp(x)), rp(ppnFaktur(x)), rp(x.TotalTagihan)]));
     const j = jumlah(d);
     ppnRinci.push(['SUBTOTAL ' + k, '', '', '', '', rp(j[1]), rp(j[2]), rp(j[3]), rp(j[4])]);
   });
@@ -1833,3 +1836,82 @@ document.querySelectorAll('[data-ppn]').forEach(tombol => tombol.onclick = async
 });
 document.querySelector('nav [data-h=ppn]').addEventListener('click', muatRekonPPN);
 document.querySelector('nav [data-h=harga]').addEventListener('click', muatHarga);
+
+/* ---------- Faktur pajak & rekonsiliasi ---------- */
+let faktur = [], fpUbah = {}, fpTidakDicentang = new Set();
+const JENIS_FP = ['PENDAPATAN', 'PENDAPATAN FF', 'PENDAPATAN SEWA', 'PENDAPATAN LAINNYA'];
+$('#fpBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+const jenisFP = x => {
+  const t = (customer.find(c => c.CustomerID === x.CustomerID) || {}).TemplateID || '';
+  return x.KodePajak === '05' ? 'PENDAPATAN FF' : x.KodePajak === '04' && /^T(25|28|29|35|36|44|45)$/.test(t) ? 'PENDAPATAN SEWA' : 'PENDAPATAN';
+};
+const dataFP = id => Object.assign({ NoFaktur: '', Jenis: '' }, faktur.find(f => f.InvoiceID === id), fpUbah[id]);
+const fpBulanIni = () => invoice.filter(x => x.Status !== 'Batal' && x.Tanggal.slice(0, 7) === $('#fpBulan').value)
+  .sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
+function tampilFP() {
+  if (!saya || saya.Peran !== 'Supervisor') return;
+  const semua = fpBulanIni(), saring = $('#fpSaring').value;
+  const tersimpan = id => (faktur.find(f => f.InvoiceID === id) || {}).NoFaktur;
+  const daftar = semua.filter(x => !saring || (saring === 'sudah') === !!tersimpan(x.InvoiceID));
+  const belum = semua.filter(x => !tersimpan(x.InvoiceID)).length;
+  $('#fpInfo').textContent = semua.length + ' invoice · ' + belum + ' belum ada faktur pajak' + (Object.keys(fpUbah).length ? ' · ' + Object.keys(fpUbah).length + ' perubahan belum disimpan' : '');
+  const n2 = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+  let t = [0, 0, 0, 0, 0];
+  const baris = daftar.map(x => {
+    const f = dataFP(x.InvoiceID), k = x.KodePajak, nilai = Number(x.NilaiJasa);
+    const lain = k === '05' ? nilai : nilai * 11 / 12, angka2 = [nilai, lain, k === '08' ? nilai * 0.11 : 0, k === '05' ? nilai * 0.011 : 0, k === '04' ? nilai * 0.11 : 0];
+    t = t.map((v, i) => v + angka2[i]);
+    const centang = !tersimpan(x.InvoiceID) && !fpTidakDicentang.has(x.InvoiceID);
+    return `<tr data-id="${esc(x.InvoiceID)}"><td><input type="checkbox" class="fpPilih" ${centang ? 'checked' : ''}><td><input class="fpNo" value="${esc(f.NoFaktur)}" inputmode="numeric" maxlength="20" placeholder="belum ada" style="width:180px"><td>${tglTampil(x.Tanggal)}<td>${esc(x.NoInvoice)}` +
+      angka2.map(v => '<td>' + n2(v)).join('') + `<td><select class="fpJenis">${JENIS_FP.map(j => `<option ${j === (f.Jenis || jenisFP(x)) ? 'selected' : ''}>${j}</option>`).join('')}</select><td>${esc(x.Nama)}</tr>`;
+  }).join('');
+  $('#tFp').innerHTML = '<tr><th><input type="checkbox" id="fpSemua" aria-label="Centang semua"><th>No. Faktur Pajak<th>Tgl Invoice<th>No. Invoice<th>DPP<th>DPP Nilai Lain<th>PPN Dibebaskan<th>PPN 1,1%<th>PPN 11%<th>Jenis<th>Nama Customer</tr>' +
+    (baris || '<tr><td colspan="11">Tidak ada invoice.</tr>') + (baris ? '<tr><td colspan="4"><b>TOTAL</b>' + t.map(v => '<td><b>' + n2(v) + '</b>').join('') + '<td colspan="2"></tr>' : '');
+}
+async function muatFP() { try { faktur = await api('fp.list'); tampilFP(); } catch (_) {} }
+$('#fpBulan').onchange = () => { fpTidakDicentang.clear(); tampilFP(); };
+$('#fpSaring').onchange = tampilFP;
+$('#tFp').onchange = e => {
+  const semua = e.target.id === 'fpSemua';
+  if (semua) { $('#tFp').querySelectorAll('.fpPilih').forEach(c => { c.checked = e.target.checked; tandaiFP(c); }); return; }
+  if (e.target.classList.contains('fpPilih')) return tandaiFP(e.target);
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) fpUbah[tr.dataset.id] = { InvoiceID: tr.dataset.id, NoFaktur: tr.querySelector('.fpNo').value.trim(), Jenis: tr.querySelector('.fpJenis').value };
+};
+function tandaiFP(c) { const id = c.closest('tr').dataset.id; c.checked ? fpTidakDicentang.delete(id) : fpTidakDicentang.add(id); }
+$('#fpCocok').onclick = () => {
+  const peta = new Map(invoice.filter(x => x.Status !== 'Batal').map(x => [x.NoInvoice.toUpperCase(), x]));
+  let cocok = 0; const gagal = [];
+  $('#fpTempel').value.split(/\r?\n/).filter(b => b.trim()).forEach(b => {
+    const no = /\d{3,}\/PT-TM\/[A-Z]+\/[IVX]+\/\d{4}/i.exec(b), fp = /(?<!\d)\d{16,17}(?!\d)/.exec(b);
+    const x = no && peta.get(no[0].toUpperCase());
+    if (!x || !fp) return gagal.push(b.trim().slice(0, 60));
+    fpUbah[x.InvoiceID] = { InvoiceID: x.InvoiceID, NoFaktur: fp[0], Jenis: dataFP(x.InvoiceID).Jenis };
+    cocok++;
+  });
+  tampilFP();
+  alert(cocok + ' nomor faktur cocok. Klik "Simpan nomor faktur" untuk menyimpannya.' + (gagal.length ? '\n\nTidak cocok (' + gagal.length + '):\n' + gagal.slice(0, 10).join('\n') : ''));
+};
+function unduhIsi(r) {
+  const biner = atob(r.isi), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([Uint8Array.from(biner, c => c.charCodeAt(0))], { type: 'application/octet-stream' }));
+  a.download = r.nama; document.body.append(a); a.click(); a.remove();
+  pesan('Diunduh: ' + r.nama);
+}
+async function tombolFP(tombol, kerja) { tombol.disabled = true; try { await kerja(); } catch (_) {} finally { tombol.disabled = false; } }
+$('#fpSimpan').onclick = e => tombolFP(e.target, async () => {
+  const daftar = Object.values(fpUbah);
+  if (!daftar.length) return pesan('Belum ada perubahan');
+  const n = await api('fp.simpan', { daftar });
+  fpUbah = {}; await muatFP(); pesan(n + ' nomor faktur disimpan');
+});
+$('#fpCoretax').onclick = e => tombolFP(e.target, async () => {
+  const ids = [...$('#tFp').querySelectorAll('.fpPilih:checked')].map(c => c.closest('tr').dataset.id);
+  if (!ids.length) return pesan('Centang dulu invoice yang mau dibuatkan faktur');
+  unduhIsi(await api('fp.coretax', { ids }));
+});
+$('#fpRekon').onclick = e => tombolFP(e.target, async () => {
+  if (Object.keys(fpUbah).length) return pesan('Simpan nomor faktur dulu');
+  unduhIsi(await api('fp.rekon', { Bulan: $('#fpBulan').value }));
+});
+document.querySelector('nav [data-h=fp]').addEventListener('click', muatFP);
