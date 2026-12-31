@@ -6,13 +6,13 @@ function pesan(t) {
   const p = $('#pesan'); p.textContent = t; p.hidden = false;
   clearTimeout(p.t); p.t = setTimeout(() => p.hidden = true, 3500);
 }
-// Penanda "Memproses..." tampil selama menunggu Google. Pembaruan otomatis di belakang tidak ditandai.
-const SENYAP = ['revisi.daftar', 'nomor.info', 'manual.nomor', 'logout'];
+// Penanda "Memproses..." hanya untuk masuk, simpan, hapus, dan unduh. Memuat daftar berjalan diam-diam.
+const DITANDAI = /^(login|sandi\.ganti)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim)$/;
 let sibuk = 0;
 function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 function api(aksi, data) {
   return new Promise((ya, tidak) => {
-    const tanda = !SENYAP.includes(aksi);
+    const tanda = DITANDAI.test(aksi);
     if (tanda) tandaSibuk(1);
     const selesai = () => { if (tanda) tandaSibuk(-1); };
     const gagal = m => {
@@ -774,7 +774,7 @@ function barisHtml(isi) {
 const perTruk = () => jenisGrid === 'T1' || jenisGrid === 'borong';
 const keSel = r => jenisGrid === 'sewa' ? keSelSewa(r) : KOL[jenisGrid].map(([, i, b, j]) => {
   const v = String((b == null ? r[i] : String(r[i] ?? '').split(pemisah(i))[b]) ?? '');
-  if (perTruk() && i === 4 && v === '0') return '';
+  if (perTruk() && (i === 3 || i === 4) && v === '0') return '';
   return j && j !== 'q' && j !== 'd' && /^\d+$/.test(v) ? rp(v) : v;
 });
 function gambarGrid(rows) {
@@ -790,6 +790,7 @@ function gambarGrid(rows) {
   if (!isi.length) isi.push([]);
   $('#grid').innerHTML = '<tr>' + KOL[jenisGrid].map(k => '<th>' + k[0]).join('') + '<th></tr>' + isi.map(barisHtml).join('');
   $('#kotakPotong').style.display = adaPotongan() ? 'flex' : 'none';
+  $('#tambahBiaya').hidden = jenisGrid !== 'T1';
   $('#alatSewa').hidden = jenisGrid !== 'sewa';
   if (jenisGrid === 'sewa') siapkanSewa();
 }
@@ -836,6 +837,12 @@ $('#caraInv').onchange = e => {
   aturCara(e.target.value);
   if (e.target.value === 'tempel' && gridTerisi()) pesan('Isi tabel tetap tersimpan. Tempelan baru akan ditambahkan di bawahnya.');
   hitung();
+};
+// T1: baris biaya tambahan hanya berisi keterangan dan harga, ikut nomor polisi di atasnya
+$('#tambahBiaya').onclick = () => {
+  $('#grid').tBodies[0].insertAdjacentHTML('beforeend', barisHtml(['', '', 'TAMBAHAN', '', '', '', '']));
+  const tr = $('#grid').rows[$('#grid').rows.length - 1];
+  tr.querySelector('[data-n="4"]').focus();
 };
 $('#tambahBaris').onclick = () => {
   if (!jenisGrid) return pesan('Pilih customer dulu');
@@ -1150,6 +1157,7 @@ async function bukaDraf(id, untukInvoice) {
       $('#grid').innerHTML = '<tr>' + KOL[jenisGrid].map(k => '<th>' + k[0]).join('') + '<th></tr>' + x.baris.map(barisHtml).join('');
       $('#potong').value = x.potong;
       $('#kotakPotong').style.display = adaPotongan() ? 'flex' : 'none';
+  $('#tambahBiaya').hidden = jenisGrid !== 'T1';
       $('#alatSewa').hidden = jenisGrid !== 'sewa';
       if (jenisGrid === 'sewa') { siapkanSewa(); selGrid().forEach(s => { if (s[7].value && !s[2].value) s[7].dataset.auto = '1'; }); }
     } else if (x.cara === 'ketik') gambarGrid([]);
@@ -1434,7 +1442,7 @@ onKirim('#fNomor', async (d, f) => {
     $('#hasilNomor').style.color = '#c0262d';
     $('#hasilNomor').textContent = e.message;
   }
-  await muatNomor();
+  muatNomor(); // daftar diperbarui di belakang, tombol langsung siap
 });
 $('#tNomor').onclick = async e => {
   const { pakai, lepas } = e.target.dataset;
@@ -2065,7 +2073,7 @@ onKirim('#fMNomor', async (d, f) => {
     $('#mHasil').style.color = '#c0262d';
     $('#mHasil').textContent = e.message;
   }
-  await nomorInfoM();
+  nomorInfoM();
 });
 $('#mKunci').onclick = async e => {
   const { pakai, lepas } = e.target.dataset;
