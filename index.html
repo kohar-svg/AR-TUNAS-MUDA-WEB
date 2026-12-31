@@ -24,7 +24,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v40</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v41</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -47,6 +47,7 @@
     <header><button id="burger" aria-label="Menu">☰</button>
       <input id="cariAtas" type="search" placeholder="🔍 Cari no. invoice atau customer, lalu Enter" autocomplete="off">
       <div class="kanan">
+        <button type="button" class="pil" id="muatUlang" title="Ambil data terbaru tanpa keluar" style="cursor:pointer">⟳ Muat ulang</button>
         <span class="pil" id="hariIni"></span>
         <button type="button" class="ikon sup" id="lonceng" title="Invoice jatuh tempo">🔔<i hidden></i></button>
         <button type="button" class="ikon" id="keAkun" title="Ganti sandi">⚙️</button>
@@ -348,6 +349,7 @@
   </form>
 </dialog>
 <div id="pesan" hidden role="status"></div>
+<div id="memuat" hidden role="status" style="position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99;background:#1565f0;color:#fff;padding:8px 18px;border-radius:999px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.2);pointer-events:none">⏳ Memproses...</div>
 
 <script src="js/config.js"></script>
 <script src="js/gas-bridge.js"></script>
