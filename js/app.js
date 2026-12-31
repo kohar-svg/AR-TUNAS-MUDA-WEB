@@ -314,7 +314,10 @@ function rincianLain(teks, t) {
     const iHarga = b.findIndex((x, i) => i > iUnit && isAngka(x) && angka(x) >= 1000);
     if (iHarga >= 0) harga = angka(b[iHarga]); else if (!satuan) return;
     const akhir = b.slice(iUnit + 1).filter(x => /[A-Za-z]{2}/.test(x) && !TGL.test(x) && !/^Rp/i.test(x)).pop() || '';
-    ket = satuan ? (iHarga >= 0 ? akhir : ket) : akhir;
+    // Tanpa harga tetapi ada keterangan yang terdaftar (mis. REGULAR): harga diambil dari daftar harga
+    const hk = satuan && iHarga < 0 ? hargaKat(akhir) : 0;
+    if (hk) harga = hk;
+    ket = satuan ? (iHarga >= 0 || hk ? akhir : ket) : akhir;
     if (/^T(2|3[0-4]|37)$/.test(t)) dok = (b.slice(0, iSL).reverse().find(x => /^\d{5,}$/.test(x)) || '') + '|' + dok;
     const unit = angka(b[iUnit]);
     hasil.push([tgl, dok, truk, unit, satuan ? unit * harga : harga, ket, satuan ? harga : ''].map(String));
@@ -867,6 +870,7 @@ function formBaru() {
   $('#judulDraf').hidden = $('#simpanDraf').hidden = $('#kosongkan').hidden = false; $('#simpanDraf').textContent = '📝 Simpan draf';
   $('#petunjuk').textContent = 'Pilih customer dulu.'; $('#hitung').textContent = $('#infoKet').textContent = $('#cekHarga').textContent = '';
   isiPilihHarga();
+  if (geser.inv) f.Tanggal.value = tanggalPeriode(geser.inv);
 }
 $('#batalUbah').onclick = () => { formBaru(); muatInvoice(); };
 async function ubahInvoice(id) {
@@ -1011,6 +1015,7 @@ function tempelKeTabel() {
     $('#grid').tBodies[0].insertAdjacentHTML('beforeend', baru.map(r => barisHtml(keSel(r))).join(''));
     pesan(baru.length + ' baris ditambahkan ke tabel');
   }
+  lengkapiGrid();
   $('#fInv').teks.value = '';
   return true;
 }
@@ -1125,6 +1130,7 @@ async function bukaDraf(id, untukInvoice) {
       if (jenisGrid === 'sewa') { siapkanSewa(); selGrid().forEach(s => { if (s[7].value && !s[2].value) s[7].dataset.auto = '1'; }); }
     } else if (x.cara === 'ketik') gambarGrid([]);
     aturCara(x.cara);
+    lengkapiGrid();
     drafId = d.DrafID; drafVersi = d.Versi; kotor = false;
     tandaiDraf();
     // Centang "siap" yang pernah disimpan dipasang kembali
@@ -1133,7 +1139,7 @@ async function bukaDraf(id, untukInvoice) {
     if (untukInvoice) {
       // Draf yang masih berupa tempelan dipindah ke tabel supaya bisa dicentang
       if (f.teks.value.trim() && !gridTerisi() && tempelKeTabel()) aturCara('ketik');
-      if (!f.Tanggal.value) f.Tanggal.value = new Date().toLocaleDateString('sv-SE');
+      if (!f.Tanggal.value) f.Tanggal.value = tanggalPeriode(geser.inv);
       pesan('Centang baris yang sudah siap, lalu klik tombol Buat invoice');
     }
     labelSimpan(); hitung();
@@ -1955,8 +1961,8 @@ function jenisM(isiUlang) {
 function baruM() {
   const f = fM(), jenis = f.Jenis.value;
   f.reset(); manualID = ''; f.Jenis.value = jenis; f.Jenis.disabled = f.Urut.disabled = false;
-  f.Tanggal.value = new Date().toLocaleDateString('sv-SE');
-  f.Periode.value = BULAN_NAMA[new Date().getMonth()] + ' ' + new Date().getFullYear();
+  f.Tanggal.value = tanggalPeriode(geser.manual);
+  f.Periode.value = judulBulan(bulanDari(geser.manual));
   $('#judulManual').textContent = 'Buat invoice manual (tidak masuk pajak dan piutang)'; $('#mTempel').value = '';
   jenisM(true); nomorInfoM();
 }
@@ -2110,3 +2116,107 @@ $('#tManual').onclick = async e => {
 $('#mBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
 document.querySelector('nav [data-h=manual]').addEventListener('click', muatM);
 document.querySelector('nav [data-h=manual]').addEventListener('click', nomorInfoM);
+
+/* ---------- Buat untuk bulan lalu / berjalan / berikutnya ---------- */
+const geser = { inv: 0, manual: 0 };
+function bulanDari(g) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + g); return d.toLocaleDateString('sv-SE').slice(0, 7); }
+const judulBulan = b => BULAN_NAMA[b.slice(5) - 1] + ' ' + b.slice(0, 4);
+// Bulan berjalan: hari ini. Bulan lalu: tanggal terakhirnya. Bulan berikutnya: tanggal 1. Tanggalnya tetap bisa diganti.
+function tanggalPeriode(g) {
+  if (!g) return new Date().toLocaleDateString('sv-SE');
+  if (g > 0) return bulanDari(g) + '-01';
+  const [t, b] = bulanDari(g).split('-').map(Number);
+  return bulanDari(g) + '-' + new Date(t, b, 0).getDate();
+}
+function gambarPeriode() {
+  [['#periodeInv', geser.inv], ['#periodeM', geser.manual]].forEach(([id, pilih]) => {
+    $(id).innerHTML = [[-1, 'bulan lalu'], [0, 'bulan berjalan'], [1, 'bulan berikutnya']]
+      .map(([g, k]) => `<button type="button" data-g="${g}"${g === pilih ? ' class="utama"' : ''}>${judulBulan(bulanDari(g))} (${k})</button>`).join('');
+  });
+}
+$('#periodeInv').onclick = e => {
+  const g = e.target.dataset.g;
+  if (g === undefined) return;
+  if (ubahId) return pesan('Selesaikan atau batalkan dulu invoice yang sedang diubah');
+  geser.inv = Number(g); gambarPeriode();
+  const f = $('#fInv');
+  f.Tanggal.value = tanggalPeriode(geser.inv); f.Urut.value = '';
+  f.Tanggal.dispatchEvent(new Event('change', { bubbles: true }));
+  bulanPilih = geser.inv ? bulanDari(geser.inv) : ''; tampilDariAwal();
+  pesan('Invoice dibuat untuk ' + judulBulan(bulanDari(geser.inv)));
+};
+$('#periodeM').onclick = e => {
+  const g = e.target.dataset.g;
+  if (g === undefined) return;
+  geser.manual = Number(g); gambarPeriode();
+  if (manualID) baruM();
+  const f = fM();
+  f.Tanggal.value = tanggalPeriode(geser.manual); f.Periode.value = judulBulan(bulanDari(geser.manual)); f.Urut.value = '';
+  $('#mBulan').value = bulanDari(geser.manual); tampilM(); nomorInfoM();
+};
+document.querySelectorAll('nav [data-h=inv], nav [data-h=manual]').forEach(el => el.addEventListener('click', gambarPeriode));
+$('#keluar').addEventListener('click', () => { geser.inv = geser.manual = 0; });
+gambarPeriode();
+
+/* ---------- Harga dan keterangan saling mengisi, mengikuti Daftar Harga customer ---------- */
+const rapiKat = s => String(s || '').toUpperCase().replace(/\s*([<>])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+const adaKata = (teks, kata) => new RegExp('(^|[^A-Z0-9])' + kata.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Z0-9])').test(teks);
+const daftarKat = () => hargaCust().filter(h => !lembur(h) && h.Catatan && h.Catatan !== '-');
+// Bila satu customer punya beberapa rute, dipersempit dengan nama tujuan yang tertulis di baris
+function pilihRute(d, teks) {
+  const kena = d.filter(h => { const tujuan = rapiKat(h.Rute).split(/\s*-\s*/).pop(); return tujuan && adaKata(teks, tujuan); });
+  return kena.length ? kena : d;
+}
+function hargaKat(teks) {
+  const t = rapiKat(teks), semua = daftarKat();
+  const kat = semua.map(h => rapiKat(h.Catatan)).sort((a, b) => b.length - a.length).find(k => adaKata(t, k));
+  if (!kat) return 0;
+  const nilai = new Set(pilihRute(semua.filter(h => rapiKat(h.Catatan) === kat), t).map(h => Number(h.Harga)));
+  return nilai.size === 1 ? [...nilai][0] : 0;
+}
+function katHarga(harga, teks) {
+  const d = pilihRute(daftarKat().filter(h => Number(h.Harga) === harga), rapiKat(teks));
+  return [...new Map(d.map(h => [rapiKat(h.Catatan), h.Catatan])).values()];
+}
+// asal: 'kat' = keterangan baru diketik, 'harga' = harga baru diketik, kosong = hanya isi yang belum ada
+function isiBaris(tr, asal) {
+  if (!jenisGrid || !daftarKat().length || ['sewa', 'truk', 'kirim', 'rate', 'T25'].includes(jenisGrid)) return false;
+  const kol = KOL[jenisGrid], sel = n => tr.querySelector(`input[data-n="${n}"]`);
+  const teksKol = kol.map((k, n) => k[1] === 5 || (jenisGrid === 'T27' && k[1] === 1) ? n : -1).filter(n => n >= 0);
+  const teks = teksKol.map(n => sel(n) ? sel(n).value : '').join(' | ');
+  let iHarga = kol.findIndex(k => k[3] === 'p');
+  const iTotal = jenisGrid === 'T26' ? kol.findIndex(k => k[1] === 4) : -1;
+  if (iTotal >= 0) iHarga = iTotal;
+  const elHarga = sel(iHarga), elQty = sel(kol.findIndex(k => k[3] === 'q'));
+  if (!elHarga) return false;
+  const kali = iTotal >= 0 ? angka(elQty && elQty.value) || 1 : 1;
+  const tulis = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  const nilai = angka(elHarga.value) / kali;
+  if (asal !== 'harga' && (asal === 'kat' || !nilai)) {
+    const h = hargaKat(teks);
+    if (h && h !== nilai) { tulis(elHarga, rp(h * kali)); return true; }
+  }
+  if (asal !== 'kat' && nilai) {
+    // Kolom yang diisi keterangan: Ket., Kategori, atau Tipe
+    const iKet = kol.findIndex(k => jenisGrid === 'T27' ? k[1] === 1 : /^satuan/.test(jenisGrid) ? k[1] === 5 : /^kategori/.test(jenisGrid) && k[2] === 2);
+    const el = sel(iKet);
+    if (!el) return false;
+    const nama = katHarga(nilai, teks), lama = rapiKat(el.value);
+    // Tulisan lain yang bukan keterangan harga tidak ditimpa
+    if (lama && (!daftarKat().some(h => rapiKat(h.Catatan) === lama) || nama.some(n => rapiKat(n) === lama))) return false;
+    if (nama.length === 1) { tulis(el, nama[0]); return true; }
+    if (nama.length > 1 && asal === 'harga') pesan('Harga ' + rp(nilai) + ' dipakai ' + nama.join(' dan ') + '. Tulis keterangannya sendiri.');
+  }
+  return false;
+}
+function lengkapiGrid() {
+  const n = [...$('#grid').rows].slice(1).filter(tr => isiBaris(tr)).length;
+  if (n) { hitung(); pesan(n + ' baris dilengkapi dari daftar harga. Periksa lagi.'); }
+}
+$('#grid').addEventListener('change', e => {
+  const n = e.target.dataset.n;
+  if (n === undefined || !jenisGrid) return;
+  const k = KOL[jenisGrid][n];
+  const asal = k[1] === 5 || (jenisGrid === 'T27' && k[1] === 1) || (jenisGrid === 'T26' && k[3] === 'q') ? 'kat' : k[3] === 'p' || (jenisGrid === 'T26' && k[1] === 4) ? 'harga' : '';
+  if (asal && isiBaris(e.target.closest('tr'), asal)) hitung();
+});
