@@ -24,7 +24,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v37</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v39</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -147,12 +147,23 @@
       </section>
 
       <section id="manual" hidden>
+        <div class="panel" style="display:grid;gap:8px">
+          <h3>Ambil nomor kwitansi (lembur dan tol satu antrian)</h3>
+          <p id="mCatatan">Memuat nomor...</p>
+          <form id="fMNomor" class="alat" style="align-items:end">
+            <label>Mulai nomor<input name="Dari" type="number" min="1" style="width:110px"></label>
+            <label>Jumlah<input name="Jumlah" type="number" min="1" max="50" value="1" required style="width:90px"></label>
+            <button class="utama">Ambil &amp; kunci nomor</button>
+          </form>
+          <p id="mHasil" style="font-weight:600"></p>
+          <div class="gulir" style="max-height:220px;overflow:auto"><table id="mKunci"></table></div>
+        </div>
         <form class="panel" id="fManual">
           <h3 id="judulManual">Buat invoice manual (tidak masuk pajak dan piutang)</h3>
           <div class="form">
             <label>Jenis<select name="Jenis"><option value="wj">Lembur WJ</option><option value="kuraire">Lembur Kuraire</option><option value="tol">Penggantian Tol</option></select></label>
             <label>Tanggal<input type="date" name="Tanggal" required></label>
-            <label>Nomor<input name="Nomor" required autocomplete="off"></label>
+            <label>Nomor urut (kosong = otomatis)<input name="Urut" type="number" min="1"></label>
             <label id="mKotakPeriode">Periode<input name="Periode" placeholder="Desember 2026"></label>
             <label id="mKotakTarif">Tarif lembur per jam<input name="Tarif" inputmode="numeric" value="33.500"></label>
             <label style="grid-column:span 2">Kepada Yth (baris pertama = nama)<textarea name="Kepada" rows="5"></textarea></label>
@@ -173,6 +184,7 @@
           </div>
         </form>
         <div class="alat panel"><label>Bulan<input type="month" id="mBulan"></label><b id="mTotal" style="align-self:center"></b></div>
+        <div class="alat" id="alatM"><button type="button" id="mPilihSemua">Centang semua halaman</button><button type="button" id="mHapusPilih">🗑 Hapus yang dicentang</button></div>
         <div class="panel gulir"><table id="tManual"></table></div>
       </section>
 
