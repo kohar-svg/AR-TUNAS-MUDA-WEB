@@ -125,13 +125,14 @@ function kartu() {
   const k = [
     ['🛍️', 'Invoice hari ini', duit(invHari), banding(invHari, nilaiInv(x => x.Tanggal === geserHari(hari, -1)), 'kemarin'), hari14.map(d => nilaiInv(x => x.Tanggal === d)), '#2f7bff,#1450d8'],
     ['📈', 'Invoice bulan ini', duit(invBulan), banding(invBulan, nilaiInv(x => x.Tanggal.slice(0, 7) === blnLalu), 'bulan lalu'), bulan6.map(b => nilaiInv(x => x.Tanggal.slice(0, 7) === b)), '#22b455,#0f7f37'],
+    sup && ['🚚', 'Nilai jasa bulan ini', duit(total(invBln, x => x.NilaiJasa)), 'Belum termasuk PPN', bulan6.map(b => total(sah.filter(x => x.Tanggal.slice(0, 7) === b), x => x.NilaiJasa)), '#64748b,#334155'],
+    sup && ['🧮', 'PPN bulan ini', duit(total(invBln, x => x.PPN)), 'Sudah termasuk di tagihan', bulan6.map(b => total(sah.filter(x => x.Tanggal.slice(0, 7) === b), x => x.PPN)), '#8b5cf6,#6025c9'],
     sup && ['💵', 'Diterima hari ini', duit(diHari), banding(diHari, nilaiTerima(t => t.TglBayar === geserHari(hari, -1)), 'kemarin'), hari14.map(d => nilaiTerima(t => t.TglBayar === d)), '#ffab2e,#ee7a08'],
     sup && ['💰', 'Diterima bulan ini', duit(diBulan), banding(diBulan, nilaiTerima(t => t.TglBayar.slice(0, 7) === blnLalu), 'bulan lalu'), bulan6.map(b => nilaiTerima(t => t.TglBayar.slice(0, 7) === b)), '#2aa3f5,#0c6fd1'],
     ['👥', 'Total customer', rp(aktif), new Set(invBln.map(x => x.CustomerID)).size + ' ditagih bulan ini', bulan6.map(b => new Set(sah.filter(x => x.Tanggal.slice(0, 7) === b).map(x => x.CustomerID)).size), '#f4568a,#d91e5e'],
     sup && ['⏳', 'Sisa piutang', duit(total(buka, sisa)), buka.length + ' invoice belum lunas', hari14.map(piutangPada), '#1fc8c2,#0b918d']
   ].filter(Boolean);
-  $('#kartu').style.setProperty('--n', k.length === 6 ? '' : k.length);
-  if (k.length === 6) $('#kartu').style.removeProperty('--n');
+  $('#kartu').style.setProperty('--n', k.length > 6 ? 4 : k.length);
   $('#kartu').innerHTML = k.map(([ikon, judul, nilai, ket, garis, warna]) =>
     `<div class="k" style="background:linear-gradient(135deg,${warna})"><em>${ikon}</em><span>${judul}</span><b title="${nilai}">${nilai}</b><small>${ket}</small>${sparkline(garis)}</div>`).join('');
 
@@ -244,7 +245,7 @@ onKirim('#fLogin', async (d, f) => {
   $('#avatar').textContent = String(saya.Nama || '?').charAt(0).toUpperCase();
   document.querySelectorAll('.sup').forEach(b => b.hidden = saya.Peran !== 'Supervisor');
   $('#masuk').hidden = true; $('#app').hidden = false;
-  buka('dash'); kartu(); muatCustomer().then(muatInvoice).then(muatBayar);
+  buka('dash'); kartu(); muatCustomer().then(muatHarga).then(muatInvoice).then(muatBayar);
   if (saya.Peran === 'Supervisor') muatRevisi();
 });
 onKirim('#fCust', async (d, f) => { await api('customer.simpan', d); f.hidden = true; pesan('Customer disimpan'); await muatCustomer(); });
@@ -493,6 +494,7 @@ $('#fInv').CustomerID.onchange = () => {
   $('#petunjuk').textContent = /^T4[45]$/.test(t) ? t + ': blok tabel di Excel (NO., NO.POLISI, JUMLAH TRUK, JUMLAH), salin, lalu tempel di sini.' : t === 'T1' ? 'T1: tempel 7 kolom: Tanggal SJ, Nomor SJ, Nomor Polisi, Unit, Harga, Kota, Kap.'
     : t + ': blok seluruh tabel rincian di Excel (dari kolom No. sampai Ket.), salin, lalu tempel di sini.';
   isiBank();
+  isiPilihHarga();
   hitung();
 };
 function isiBank() {
@@ -525,9 +527,10 @@ function lihatKet() {
   $('#infoKet').textContent = 'Keterangan di invoice: ' + teks;
 }
 function hitung() {
-  if (!$('#fInv').CustomerID.value) { $('#hitung').textContent = 'Pilih customer dulu, baru angkanya dihitung.'; return; }
+  if (!$('#fInv').CustomerID.value) { $('#cekHarga').textContent = ''; $('#hitung').textContent = 'Pilih customer dulu, baru angkanya dihitung.'; return; }
   lihatKet();
   const r = barisAktif();
+  cekHarga(r);
   $('#hitung').textContent = (barisCentang().length ? 'Dicentang: ' : '') + r.length + ' baris terbaca | ' + r.reduce((t, x) => t + +x[3], 0) + ' unit | Nilai jasa Rp ' + rp(r.reduce((t, x) => t + +x[4], 0));
 }
 async function muatInvoice() {
@@ -862,7 +865,8 @@ function formBaru() {
   $('#judulInv').textContent = 'Buat invoice baru'; $('#simpanInv').textContent = 'Simpan invoice';
   $('#batalUbah').hidden = true; $('#caraInv').hidden = false;
   $('#judulDraf').hidden = $('#simpanDraf').hidden = $('#kosongkan').hidden = false; $('#simpanDraf').textContent = '📝 Simpan draf';
-  $('#petunjuk').textContent = 'Pilih customer dulu.'; $('#hitung').textContent = $('#infoKet').textContent = '';
+  $('#petunjuk').textContent = 'Pilih customer dulu.'; $('#hitung').textContent = $('#infoKet').textContent = $('#cekHarga').textContent = '';
+  isiPilihHarga();
 }
 $('#batalUbah').onclick = () => { formBaru(); muatInvoice(); };
 async function ubahInvoice(id) {
@@ -1168,7 +1172,7 @@ onKirim('#fSandi', async (d, f) => { await api('sandi.ganti', d); f.reset(); pes
 
 document.querySelectorAll('nav [data-h]').forEach(b => b.onclick = () => { buka(b.dataset.h); if (b.dataset.h === 'user') muatUser(); if (b.dataset.h === 'inv') muatInvoice(); });
 $('#burger').onclick = () => $('#menu').classList.toggle('buka');
-$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
+$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
 $('#baru').onclick = () => formCustomer();
 $('#cari').oninput = () => { $('#tCust').dataset.awal = '1'; tabelCustomer(); };
 $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustomer(customer.find(c => c.CustomerID === id)); };
@@ -1192,7 +1196,7 @@ async function muatBayar() {
     `<tr><td>${esc(x.NoInvoice)}<td>${esc(x.Nama)}<td>${rp(x.PPh23)}<td><input value="${esc(x.NoBupot)}" placeholder="Belum diterima"><td><input type="date" value="${esc(x.TglBupot)}"><td><button data-id="${esc(x.InvoiceID)}">Simpan</button></tr>`).join('');
   pasangCariBupot(pph);
   tampilJadwal();
-  laporan(); tampilInvoice();
+  laporan(); tampilPPN(); tampilInvoice();
 }
 function tabelBuka() {
   const nama = $('#bCust').value.trim().toLowerCase();
@@ -1292,7 +1296,7 @@ $('#tBupot').onclick = async e => {
   await api('bupot.simpan', { id, NoBupot: no.value, TglBupot: tgl.value });
   pesan('Bukti potong disimpan'); await muatBayar();
 };
-document.querySelectorAll('nav [data-h=bayar], nav [data-h=bupot], nav [data-h=jadwal], nav [data-h=lap], nav [data-h=dash]')
+document.querySelectorAll('nav [data-h=bayar], nav [data-h=bupot], nav [data-h=jadwal], nav [data-h=lap], nav [data-h=ppn], nav [data-h=dash]')
   .forEach(b => b.addEventListener('click', muatBayar));
 
 /* Pengingat WA */
@@ -1635,7 +1639,7 @@ $('#pilihSemua').onclick = () => {
 $('#hapusPilih').onclick = () => hapusInvoiceUI([...document.querySelectorAll('#tInv .pilih:checked')].map(c => c.value));
 /* 10 baris per halaman */
 const PER_HALAMAN = 10;
-['#tInv', '#tCust', '#tTerima', '#tBupot', '#tDraf'].forEach(id => {
+['#tInv', '#tCust', '#tTerima', '#tBupot', '#tDraf', '#tHarga'].forEach(id => {
   const t = $(id), alat = document.createElement('div');
   alat.className = 'alat';
   t.parentElement.after(alat);
@@ -1662,3 +1666,170 @@ $('#mata').onclick = () => {
 $('#fLogin').onkeydown = e => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('#fLogin').requestSubmit($('#fLogin .utama')); }
 };
+
+/* ---------- Daftar harga ---------- */
+let harga = [];
+const custNama = id => (customer.find(c => c.CustomerID === id) || {}).Nama || '-';
+async function muatHarga() {
+  try { harga = await api('harga.list'); } catch (_) { return; }
+  tampilHarga(); isiPilihHarga();
+}
+function tampilHarga() {
+  if (!saya || saya.Peran !== 'Supervisor') return;
+  const sel = $('#fHarga').CustomerID, lama = sel.value;
+  sel.innerHTML = '<option value="">Pilih customer</option>' + customer.filter(c => c.Aktif === 'YA').sort((a, b) => a.Nama.localeCompare(b.Nama))
+    .map(c => `<option value="${esc(c.CustomerID)}">${esc(c.Nama)}</option>`).join('');
+  sel.value = lama;
+  $('#dlHarga').innerHTML = opsi(harga.flatMap(h => [custNama(h.CustomerID), h.Rute, h.Catatan]));
+  const kata = $('#cariHarga').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const d = harga.filter(h => { const t = [custNama(h.CustomerID), h.Rute, h.Jenis, h.Catatan].join(' ').toLowerCase(); return kata.every(k => t.includes(k)); });
+  $('#jmlHarga').textContent = d.length + ' harga';
+  const isi = (k, v, lebar) => `<input data-k="${k}" value="${esc(v)}" aria-label="${k}" style="width:${lebar}px">`;
+  $('#tHarga').innerHTML = '<tr><th>Customer<th>Tujuan / Rute<th>Jenis<th>Satuan<th>Harga (Rp)<th>Catatan<th></tr>' + (d.map(h =>
+    `<tr data-id="${esc(h.HargaID)}"><td>${esc(custNama(h.CustomerID))}<td>${isi('Rute', h.Rute, 240)}<td>${isi('Jenis', h.Jenis, 150)}<td>${isi('Satuan', h.Satuan, 70)}<td>${isi('Harga', rp(h.Harga), 120)}<td>${isi('Catatan', h.Catatan, 130)}<td><button type="button" data-simpanharga>Simpan</button> <button type="button" data-hapusharga>Hapus</button></tr>`).join('')
+    || '<tr><td colspan="7">Belum ada harga. Buka "Impor dari Excel" di atas.</tr>');
+}
+$('#cariHarga').oninput = () => { $('#tHarga').dataset.awal = '1'; tampilHarga(); };
+onKirim('#fHarga', async (d, f) => { d.Harga = angka(d.Harga); await api('harga.simpan', d); f.reset(); pesan('Harga disimpan'); await muatHarga(); });
+onKirim('#fImporHarga', async (d, f) => {
+  const baris = pecah(d.teks).filter(b => b.length >= 6 && !/^nama customer/i.test(b[0].trim()) && b[0].trim())
+    .map(b => [b[0], b[1], b[2], b[3], b[4], angka(b[5]), b[6] || '']);
+  if (!baris.length) return pesan('Tidak ada baris yang terbaca. Salin kolom A sampai G dari Excel.');
+  const r = await api('harga.impor', { baris });
+  $('#hasilHarga').textContent = r.masuk + ' harga tersimpan untuk ' + r.customer + ' customer.' + (r.lewati ? '\n' + r.lewati + ' baris berharga kosong/0 dilewati.' : '')
+    + (r.gagal.length ? '\nCustomer tidak ditemukan (harganya belum masuk):\n- ' + r.gagal.join('\n- ') : '');
+  f.reset(); await muatHarga();
+});
+$('#tHarga').onclick = async e => {
+  const tr = e.target.closest('tr[data-id]');
+  if (!tr) return;
+  const h = harga.find(x => x.HargaID === tr.dataset.id);
+  if (e.target.hasAttribute('data-simpanharga')) {
+    const d = { HargaID: h.HargaID, CustomerID: h.CustomerID };
+    tr.querySelectorAll('[data-k]').forEach(i => d[i.dataset.k] = i.value);
+    d.Harga = angka(d.Harga);
+    try { await api('harga.simpan', d); pesan('Harga disimpan'); await muatHarga(); } catch (_) {}
+  }
+  if (e.target.hasAttribute('data-hapusharga') && confirm('Hapus harga ini?')) {
+    try { await api('harga.hapus', { id: h.HargaID }); pesan('Harga dihapus'); await muatHarga(); } catch (_) {}
+  }
+};
+
+/* Harga di form invoice. Baris subsidi tidak ikut dipilih karena dihitung sendiri oleh kolom Subsidi Lift */
+const hargaCust = () => harga.filter(h => h.CustomerID === $('#fInv').CustomerID.value && String(h.Catatan).toUpperCase() !== 'SUBSIDI');
+const lembur = h => /over\s*time|lembur/i.test(h.Jenis);
+function isiPilihHarga() {
+  const d = hargaCust();
+  $('#kotakHarga').hidden = !d.length;
+  $('#pilihHarga').innerHTML = d.map(h => `<option value="${esc(h.HargaID)}">${esc([h.Rute, /harga per unit/i.test(h.Jenis) ? '' : h.Jenis, h.Catatan === '-' ? '' : h.Catatan].filter(Boolean).join(' · '))} — Rp ${rp(h.Harga)}</option>`).join('');
+  const ot = d.find(lembur);
+  $('#sTarif').value = ot ? rp(ot.Harga) : '714.286';
+}
+let barisFokus = null;
+$('#grid').addEventListener('focusin', e => barisFokus = e.target.closest('tr'));
+function isiHarga(semua) {
+  const h = hargaCust().find(x => x.HargaID === $('#pilihHarga').value);
+  if (!h || !jenisGrid) return pesan('Pilih customer dan harga dulu');
+  const kol = KOL[jenisGrid], sewa = jenisGrid === 'sewa';
+  if (sewa) $(lembur(h) ? '#sTarif' : '#sHarga').value = rp(h.Harga);
+  let n = kol.findIndex(k => k[3] === 'p');
+  if (n < 0) n = kol.findIndex(k => k[1] === 4 && k[3] !== 'j');
+  if (sewa && lembur(h)) n = 7;
+  // Di tabel sewa, mengisi semua yang kosong akan mengubah tiap tanggal menjadi baris sewa
+  if (sewa && semua) return pesan('Harga sudah dipasang di kotak tarif. Untuk mengisi satu baris, klik barisnya lalu "Isi ke baris yang sedang dipilih".');
+  const trs = semua ? [...$('#grid').rows].slice(1) : barisFokus && barisFokus.isConnected ? [barisFokus] : [];
+  let jml = 0;
+  trs.forEach(tr => {
+    const el = tr.querySelector(`[data-n="${n}"]`);
+    if (!el || (semua && el.value.trim())) return;
+    let nilai = h.Harga;
+    // Harga per unit/truk yang diisi ke kolom jumlah dikalikan banyaknya
+    const iq = kol.findIndex(k => k[3] === 'q');
+    if (iq >= 0 && kol[n][3] === 'n' && !sewa && (h.Satuan === 'unit' || jenisGrid === 'truk')) {
+      const q = tr.querySelector(`[data-n="${iq}"]`);
+      if (!angka(q.value)) q.value = 1;
+      nilai = h.Harga * angka(q.value);
+    }
+    el.value = rp(nilai);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (sewa) el.dispatchEvent(new Event('change', { bubbles: true }));
+    jml++;
+  });
+  pesan(jml ? 'Harga diisi ke ' + jml + ' baris' : semua ? 'Tidak ada harga yang kosong' : 'Klik dulu salah satu kotak di baris yang mau diisi');
+  hitung(); kotor = true;
+}
+$('#hargaBaris').onclick = () => isiHarga(false);
+$('#hargaKosong').onclick = () => isiHarga(true);
+// Peringatan saja: harga di rincian yang tidak ada di daftar harga customer
+function cekHarga(rows) {
+  const d = harga.filter(h => h.CustomerID === $('#fInv').CustomerID.value);
+  let teks = '';
+  if (d.length && rows.length && jenisDari(templat(), rows) !== 'sewa') {
+    const t = templat(), jenis = jenisDari(t, rows), satuan = KOL[jenis].some(k => k[3] === 'p'), ada = new Set(d.map(h => Number(h.Harga)));
+    const beda = rows.filter(r => !(Number(r[4]) < 0) && !(t === 'T25' && !r[2]))
+      // Di kolom jumlah, angkanya boleh berupa harga satuan dikali banyaknya
+      .map(r => satuan ? [angka(String(r[6]).split('|')[0])] : [Number(r[4]), Number(r[4]) / (Number(r[3]) || 1)])
+      .filter(v => v[0] > 0 && !v.some(x => ada.has(x))).map(v => v[0]);
+    if (beda.length) teks = '⚠ Periksa harga: ' + beda.length + ' baris tidak sama dengan daftar harga (Rp ' + [...new Set(beda)].slice(0, 5).map(rp).join(', Rp ') + '). Invoice tetap bisa disimpan.';
+  }
+  $('#cekHarga').textContent = teks;
+}
+
+/* ---------- Laporan PPN ---------- */
+let rekonPPN = [], ppnRekap = [], ppnRinci = [];
+const KODE_PPN = ['04', '05', '08'];
+// Kode 04 memakai DPP nilai lain 11/12 dari nilai jasa
+const dpp = x => x.KodePajak === '04' ? Math.floor(Number(x.NilaiJasa) * 11 / 12) : Number(x.NilaiJasa);
+$('#pBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+function tampilPPN() {
+  if (!saya || saya.Peran !== 'Supervisor') return;
+  const bln = $('#pBulan').value;
+  const daftar = invoice.filter(x => x.Status !== 'Batal' && x.Tanggal.slice(0, 7) === bln).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
+  const jumlah = d => [d.length, total(d, x => x.NilaiJasa), total(d, dpp), total(d, x => x.PPN), total(d, x => x.TotalTagihan)];
+  const selisih = v => v === null ? '-' : v === 0 ? '<span class="lunas">✔ Cocok</span>' : `<b style="color:#c0262d">${rp(v)}</b>`;
+  ppnRekap = [['Kode pajak', 'Jumlah invoice', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan', 'DPP Coretax', 'PPN Coretax', 'Selisih DPP', 'Selisih PPN']];
+  const baris = KODE_PPN.map(k => {
+    const [n, nilai, d, ppn, tot] = jumlah(daftar.filter(x => x.KodePajak === k));
+    const c = rekonPPN.find(r => r.Kunci === bln + '|' + k) || {};
+    const cd = c.DPP === undefined || c.DPP === '' ? null : Number(c.DPP), cp = c.PPN === undefined || c.PPN === '' ? null : Number(c.PPN);
+    const sd = cd === null ? null : d - cd, sp = cp === null ? null : ppn - cp;
+    ppnRekap.push([k, n, rp(nilai), rp(d), rp(ppn), rp(tot), cd === null ? '' : rp(cd), cp === null ? '' : rp(cp), sd === null ? '' : rp(sd), sp === null ? '' : rp(sp)]);
+    return `<tr data-kode="${k}"><td><b>${k}</b><td>${n}<td>${rp(nilai)}<td>${rp(d)}<td><b>${rp(ppn)}</b><td>${rp(tot)}<td><input data-c="DPP" inputmode="numeric" value="${cd === null ? '' : rp(cd)}" style="width:120px"><td><input data-c="PPN" inputmode="numeric" value="${cp === null ? '' : rp(cp)}" style="width:110px"><td>${selisih(sd)}<td>${selisih(sp)}<td><button type="button" data-rekon>Simpan</button></tr>`;
+  }).join('');
+  const s = jumlah(daftar);
+  ppnRekap.push(['TOTAL', s[0], rp(s[1]), rp(s[2]), rp(s[3]), rp(s[4]), '', '', '', '']);
+  $('#tPpn').innerHTML = '<tr>' + ppnRekap[0].map(v => '<th>' + v).join('') + '<th></tr>' + baris +
+    `<tr><td><b>TOTAL</b><td><b>${s[0]}</b><td><b>${rp(s[1])}</b><td><b>${rp(s[2])}</b><td><b>${rp(s[3])}</b><td><b>${rp(s[4])}</b><td colspan="5"></tr>`;
+  ppnRinci = [['Kode', 'No. Invoice', 'Tanggal', 'Customer', 'NPWP', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan']];
+  KODE_PPN.forEach(k => {
+    const d = daftar.filter(x => x.KodePajak === k);
+    if (!d.length) return;
+    d.forEach(x => ppnRinci.push([k, x.NoInvoice, tglTampil(x.Tanggal), x.Nama, (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '', rp(x.NilaiJasa), rp(dpp(x)), rp(x.PPN || 0), rp(x.TotalTagihan)]));
+    const j = jumlah(d);
+    ppnRinci.push(['SUBTOTAL ' + k, '', '', '', '', rp(j[1]), rp(j[2]), rp(j[3]), rp(j[4])]);
+  });
+  $('#tPpnRinci').innerHTML = ppnRinci.map((r, i) => '<tr>' + r.map(v => (i ? '<td>' : '<th>') + (/^SUBTOTAL/.test(r[0]) ? '<b>' + esc(v) + '</b>' : esc(v))).join('') + '</tr>').join('')
+    + (ppnRinci.length === 1 ? '<tr><td colspan="9">Belum ada invoice di bulan ini.</tr>' : '');
+}
+async function muatRekonPPN() { try { rekonPPN = await api('ppn.rekon'); tampilPPN(); } catch (_) {} }
+$('#pBulan').onchange = tampilPPN;
+$('#tPpn').onclick = async e => {
+  if (!e.target.hasAttribute('data-rekon')) return;
+  const tr = e.target.closest('tr'), nilai = k => { const v = tr.querySelector(`[data-c=${k}]`).value.trim(); return v ? angka(v) : ''; };
+  e.target.disabled = true;
+  try { await api('ppn.simpan', { Bulan: $('#pBulan').value, Kode: tr.dataset.kode, DPP: nilai('DPP'), PPN: nilai('PPN') }); pesan('Angka Coretax disimpan'); await muatRekonPPN(); }
+  catch (_) { e.target.disabled = false; }
+};
+document.querySelectorAll('[data-ppn]').forEach(tombol => tombol.onclick = async () => {
+  const [th, bl] = $('#pBulan').value.split('-'), nama = 'Laporan PPN ' + BULAN_NAMA[bl - 1] + ' ' + th;
+  tombol.disabled = true;
+  try {
+    const r = await api('laporan.unduh', { Format: tombol.dataset.ppn, Judul: nama.toUpperCase(), Nama: nama, Rekap: ppnRekap, Rinci: ppnRinci });
+    const biner = atob(r.isi), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(biner, c => c.charCodeAt(0))], { type: 'application/octet-stream' }));
+    a.download = r.nama; document.body.append(a); a.click(); a.remove();
+    pesan('Diunduh: ' + r.nama);
+  } finally { tombol.disabled = false; }
+});
+document.querySelector('nav [data-h=ppn]').addEventListener('click', muatRekonPPN);
+document.querySelector('nav [data-h=harga]').addEventListener('click', muatHarga);
