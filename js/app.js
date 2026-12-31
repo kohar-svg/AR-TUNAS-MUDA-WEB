@@ -1172,7 +1172,7 @@ onKirim('#fSandi', async (d, f) => { await api('sandi.ganti', d); f.reset(); pes
 
 document.querySelectorAll('nav [data-h]').forEach(b => b.onclick = () => { buka(b.dataset.h); if (b.dataset.h === 'user') muatUser(); if (b.dataset.h === 'inv') muatInvoice(); });
 $('#burger').onclick = () => $('#menu').classList.toggle('buka');
-$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; faktur = []; fpUbah = {}; $('#tFp').innerHTML = ''; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
+$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; faktur = []; fpUbah = {}; $('#tFp').innerHTML = ''; manual = []; $('#tManual').innerHTML = ''; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
 $('#baru').onclick = () => formCustomer();
 $('#cari').oninput = () => { $('#tCust').dataset.awal = '1'; tabelCustomer(); };
 $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustomer(customer.find(c => c.CustomerID === id)); };
@@ -1915,3 +1915,141 @@ $('#fpRekon').onclick = e => tombolFP(e.target, async () => {
   unduhIsi(await api('fp.rekon', { Bulan: $('#fpBulan').value }));
 });
 document.querySelector('nav [data-h=fp]').addEventListener('click', muatFP);
+
+/* ---------- Invoice manual / adjustment ---------- */
+const YIMM = 'PT YAMAHA INDONESIA MOTOR MFG - JAKARTA\nJl. DR KRT Radjiman Widyodiningrat\nRT/RW 009/06 Rawa Ternate\nCakung - Jakarta Timur 13920\nU.P. Ibu Dini (Logistic)';
+const MANUAL = {
+  wj: { nama: 'Lembur WJ', kepada: YIMM, ket: 'Biaya LEMBUR WJ dari YIMM - KARAWANG (DC2)' },
+  kuraire: { nama: 'Lembur Kuraire', kepada: YIMM, ket: 'Biaya LEMBUR KURAIRE dari YIMM - PD UNGU (SLP)' },
+  tol: { nama: 'Penggantian Tol', kepada: 'PT. Yamaha Indonesia Motor Manufacturing\nJl. Raya Bekasi Km 23 Pulogadung\nJakarta', ket: 'Biaya penggantian tol Pemalang dan Kandeman' }
+};
+const KOL_M = {
+  lembur: ['Tanggal (hh/bb/tttt)', 'No. SJ', 'No. Polisi', 'Nama Sopir', 'Unit', 'Mulai', 'Akhir', 'Keterangan'],
+  tol: ['Tanggal (hh/bb/tttt)', 'Tujuan', 'No. SJ', 'No. Truck', 'Nama Tol', 'Tarif']
+};
+const ROMAWI = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+let manual = [], manualID = '', nomorAuto = '';
+const fM = () => $('#fManual');
+const kolM = () => KOL_M[fM().Jenis.value === 'tol' ? 'tol' : 'lembur'];
+const barisM = () => [...$('#mGrid').querySelectorAll('tr')].slice(1).map(tr => [...tr.querySelectorAll('input')].map(i => i.value.trim())).filter(r => r.some(Boolean));
+function gambarM(rows) {
+  const kol = kolM();
+  if (!rows.length) rows = [[]];
+  $('#mGrid').innerHTML = '<tr>' + kol.map(k => '<th>' + k).join('') + '<th></tr>' + rows.map(r => '<tr>' + kol.map((k, n) => `<td><input value="${esc(r[n] || '')}" aria-label="${k}">`).join('') + '<td><button type="button" data-buang>✕</button></tr>').join('');
+  hitungM();
+}
+const menitM = s => { const m = /^(\d{1,2})[:.](\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const lamaM = (a, b) => menitM(a) === null || menitM(b) === null ? 0 : ((menitM(b) - menitM(a)) % 1440 + 1440) % 1440;
+function hitungM() {
+  const d = barisM();
+  if (fM().Jenis.value === 'tol') { $('#mHitung').textContent = d.length + ' baris · Total Rp ' + rp(total(d, r => angka(r[5]))); return; }
+  const menit = total(d, r => lamaM(r[5], r[6]));
+  $('#mHitung').textContent = d.length + ' baris · ' + total(d, r => angka(r[4])) + ' unit · ' + Math.floor(menit / 60) + ':' + String(menit % 60).padStart(2, '0') + ' jam · Total Rp ' + rp(Math.round(menit * angka(fM().Tarif.value) / 60));
+}
+function nomorM() {
+  const t = fM().Tanggal.value, [th, bl] = t.split('-');
+  const akhiran = '/PT-TM/Y/R/' + ROMAWI[bl - 1] + '/' + th;
+  const n = Math.max(0, ...manual.filter(x => x.Nomor.endsWith(akhiran)).map(x => parseInt(x.Nomor, 10) || 0));
+  return n ? String(n + 1).padStart(3, '0') + akhiran : '';
+}
+function jenisM(isiUlang) {
+  const f = fM(), j = MANUAL[f.Jenis.value], tol = f.Jenis.value === 'tol';
+  $('#mKotakPeriode').hidden = $('#mKotakTarif').hidden = tol;
+  if (isiUlang) { f.Kepada.value = j.kepada; f.Keterangan.value = j.ket; gambarM([]); }
+}
+function baruM() {
+  const f = fM(), jenis = f.Jenis.value;
+  f.reset(); manualID = ''; f.Jenis.value = jenis; f.Jenis.disabled = false;
+  f.Tanggal.value = new Date().toLocaleDateString('sv-SE');
+  f.Periode.value = BULAN_NAMA[new Date().getMonth()] + ' ' + new Date().getFullYear();
+  f.Nomor.value = nomorAuto = nomorM(); f.Nomor.placeholder = 'mis. 066/PT-TM/Y/R/XII/2026';
+  $('#judulManual').textContent = 'Buat invoice manual (tidak masuk pajak dan piutang)'; $('#mTempel').value = '';
+  jenisM(true);
+}
+function tampilM() {
+  const bln = $('#mBulan').value;
+  const d = manual.filter(x => !bln || x.Tanggal.startsWith(bln)).sort((a, b) => b.Nomor.localeCompare(a.Nomor));
+  $('#mTotal').textContent = d.length + ' tagihan · Total Rp ' + rp(total(d, x => x.Total));
+  $('#tManual').innerHTML = '<tr><th>Nomor<th>Tanggal<th>Jenis<th>Total<th></tr>' + (d.map(x =>
+    `<tr data-id="${esc(x.ManualID)}"><td>${esc(x.Nomor)}<td>${tglTampil(x.Tanggal)}<td>${esc((MANUAL[x.Jenis] || {}).nama)}<td>Rp ${rp(x.Total)}<td><button type="button" class="utama" data-m="pdf">PDF</button> <button type="button" data-m="ubah">Ubah</button>${saya.Peran === 'Supervisor' ? ' <button type="button" data-m="hapus">Hapus</button>' : ''}</tr>`).join('') || '<tr><td colspan="5">Belum ada.</tr>');
+}
+async function muatM() {
+  try { manual = await api('manual.list'); } catch (_) { return; }
+  tampilM();
+  if (!manualID && !barisM().length) baruM();
+}
+// Tempelan dibaca dari bentuk isinya, jadi urutan atau jumlah kolom Excel tidak harus sama persis
+const SJ_M = /^[A-Z]{3}\d{4,6}$/i, POL_M = /^[A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{0,3}$/i, JAM_M = /^\d{1,2}[:.]\d{2}([:.]\d{2})?$/;
+function tglM(s) {
+  let m = /^(\d{1,2})[-\s]([A-Za-z]{3})[A-Za-z]*[-\s](\d{2,4})$/.exec(s), h, b, t;
+  if (m) { h = +m[1]; b = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[2].toLowerCase()) + 1 || ['jan','feb','mar','apr','mei','jun','jul','agu','sep','okt','nov','des'].indexOf(m[2].toLowerCase()) + 1; t = +m[3]; }
+  else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(s))) { h = +m[1]; b = +m[2]; t = +m[3]; }
+  else return '';
+  return b ? String(h).padStart(2, '0') + '/' + String(b).padStart(2, '0') + '/' + (t < 100 ? 2000 + t : t) : '';
+}
+function bacaM(teks) {
+  const tol = fM().Jenis.value === 'tol', hasil = [];
+  let lalu = ['', '', ''];
+  teks.split(/\r?\n/).forEach(baris => {
+    const c = baris.split('\t').map(x => x.trim()).filter(x => x && !/^x$/i.test(x));
+    const tgl = c.map(tglM).find(Boolean), sj = c.find(x => SJ_M.test(x)), pol = c.find(x => POL_M.test(x) && !SJ_M.test(x));
+    if (!tgl) return;
+    if (tol) {
+      const uang = c.filter(x => /^(Rp)?\s*\d{1,3}([.,]\d{3})+$|^(Rp)?\s*\d{4,}$/i.test(x)).pop();
+      if (!uang) return;
+      const tujuan = c.find(x => /^[A-Z ]+\/[A-Z ]+$/i.test(x));
+      const gerbang = c.filter(x => /^[A-Za-z .]{3,}$/.test(x) && !/^rp$|tunas muda/i.test(x)).pop();
+      if (sj) lalu = [tujuan || lalu[0], sj.toUpperCase(), pol || ''];
+      hasil.push([tgl, sj ? lalu[0] : '', sj ? lalu[1] : '', sj ? lalu[2] : '', gerbang || '', rp(angka(uang))]);
+    } else {
+      const jam = c.filter(x => JAM_M.test(x));
+      if (jam.length < 2 || !pol) return;
+      const sesudah = c.slice(c.indexOf(pol) + 1);
+      const sopir = sesudah.find(x => /^[A-Za-z .']{2,}$/.test(x)) || '';
+      const unit = sesudah.find(x => /^\d{1,3}$/.test(x)) || '';
+      const ket = sesudah.find(x => x !== sopir && /[A-Za-z]{2}.*-.*[A-Za-z]{2}/.test(x) && !tglM(x)) || '';
+      const pendek = v => v.replace('.', ':').split(':').slice(0, 2).join(':');
+      hasil.push([tgl, (sj || '').toUpperCase(), pol.toUpperCase(), sopir, unit, pendek(jam[0]), pendek(jam[1]), ket]);
+    }
+  });
+  return hasil;
+}
+$('#mMasukkan').onclick = () => {
+  const d = bacaM($('#mTempel').value);
+  if (!d.length) return pesan('Tidak ada baris yang terbaca');
+  gambarM(barisM().concat(d)); $('#mTempel').value = ''; pesan(d.length + ' baris masuk. Periksa isinya.');
+};
+$('#fManual').Jenis.onchange = () => { jenisM(true); };
+// Nomor yang sudah diketik sendiri tidak ditimpa saat tanggal diganti
+$('#fManual').Tanggal.onchange = () => {
+  const f = fM();
+  if (!manualID && (!f.Nomor.value || f.Nomor.value === nomorAuto)) f.Nomor.value = nomorAuto = nomorM();
+};
+$('#fManual').oninput = e => { if (e.target.closest('#mGrid') || e.target.name === 'Tarif') hitungM(); };
+$('#mTambah').onclick = () => gambarM(barisM().concat([[]]).map(r => r.length ? r : new Array(kolM().length).fill('')));
+$('#mGrid').onclick = e => { if (e.target.hasAttribute('data-buang')) { e.target.closest('tr').remove(); gambarM(barisM()); } };
+$('#mBaru').onclick = baruM;
+$('#mBulan').onchange = tampilM;
+onKirim('#fManual', async (d, f) => {
+  d.Jenis = f.Jenis.value; d.ManualID = manualID; d.Rinci = barisM();
+  const r = await api('manual.simpan', d);
+  pesan('Tersimpan, total Rp ' + rp(r.Total));
+  manualID = ''; $('#mGrid').innerHTML = ''; await muatM();
+});
+$('#tManual').onclick = async e => {
+  const tr = e.target.closest('tr[data-id]'), a = e.target.dataset.m;
+  if (!tr || !a) return;
+  const x = manual.find(m => m.ManualID === tr.dataset.id);
+  try {
+    if (a === 'pdf') unduhIsi(await api('manual.pdf', { id: x.ManualID }));
+    if (a === 'hapus' && confirm('Hapus ' + x.Nomor + '?')) { await api('manual.hapus', { id: x.ManualID }); manualID = ''; $('#mGrid').innerHTML = ''; await muatM(); }
+    if (a === 'ubah') {
+      const f = fM(); manualID = x.ManualID; f.Jenis.value = x.Jenis; f.Jenis.disabled = true; jenisM(false);
+      ['Tanggal', 'Nomor', 'Periode', 'Kepada', 'Keterangan'].forEach(k => f[k].value = x[k]);
+      if (x.Jenis !== 'tol') f.Tarif.value = rp(x.Tarif);
+      gambarM(x.Rinci); $('#judulManual').textContent = 'Ubah ' + x.Nomor; f.scrollIntoView();
+    }
+  } catch (_) {}
+};
+$('#mBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+document.querySelector('nav [data-h=manual]').addEventListener('click', muatM);

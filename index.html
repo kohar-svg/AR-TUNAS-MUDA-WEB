@@ -24,10 +24,11 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v36</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v37</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
+    <button data-h="manual">🗂️ Invoice Manual</button>
     <button data-h="bayar" class="sup">💰 Penerimaan</button>
     <button data-h="bupot" class="sup">📑 Bukti Potong</button>
     <button data-h="jadwal" class="sup">📅 Jadwal Penerimaan</button>
@@ -143,6 +144,36 @@
         <div class="alat panel"><label style="display:flex;gap:8px;align-items:center">Tampilkan bulan <select id="bulanInv"></select></label><span id="infoSaring" style="align-self:center"></span></div>
         <div class="alat" id="alatInv"><button type="button" id="pilihSemua">Centang semua halaman</button><button type="button" id="hapusPilih">🗑 Hapus yang dicentang</button></div>
         <div class="panel gulir"><table id="tInv"></table></div>
+      </section>
+
+      <section id="manual" hidden>
+        <form class="panel" id="fManual">
+          <h3 id="judulManual">Buat invoice manual (tidak masuk pajak dan piutang)</h3>
+          <div class="form">
+            <label>Jenis<select name="Jenis"><option value="wj">Lembur WJ</option><option value="kuraire">Lembur Kuraire</option><option value="tol">Penggantian Tol</option></select></label>
+            <label>Tanggal<input type="date" name="Tanggal" required></label>
+            <label>Nomor<input name="Nomor" required autocomplete="off"></label>
+            <label id="mKotakPeriode">Periode<input name="Periode" placeholder="Desember 2026"></label>
+            <label id="mKotakTarif">Tarif lembur per jam<input name="Tarif" inputmode="numeric" value="33.500"></label>
+            <label style="grid-column:span 2">Kepada Yth (baris pertama = nama)<textarea name="Kepada" rows="5"></textarea></label>
+            <label style="grid-column:span 2">Untuk pembayaran<textarea name="Keterangan" rows="5"></textarea></label>
+          </div>
+          <details style="margin:8px 0"><summary>Tempel baris dari Excel</summary>
+            <textarea id="mTempel" rows="6" style="width:100%"></textarea>
+            <button type="button" class="utama" id="mMasukkan">Masukkan ke tabel</button>
+          </details>
+          <div class="gulir"><table class="grid" id="mGrid"></table></div>
+          <div class="alat" style="margin-top:8px;align-items:center">
+            <button type="button" id="mTambah">+ Tambah baris</button>
+            <b id="mHitung"></b>
+          </div>
+          <div class="alat" style="margin-top:8px">
+            <button class="utama">Simpan</button>
+            <button type="button" id="mBaru">Kosongkan form</button>
+          </div>
+        </form>
+        <div class="alat panel"><label>Bulan<input type="month" id="mBulan"></label><b id="mTotal" style="align-self:center"></b></div>
+        <div class="panel gulir"><table id="tManual"></table></div>
       </section>
 
       <section id="bayar" hidden>
