@@ -6,24 +6,35 @@ function pesan(t) {
   const p = $('#pesan'); p.textContent = t; p.hidden = false;
   clearTimeout(p.t); p.t = setTimeout(() => p.hidden = true, 3500);
 }
+// Penanda "Memproses..." tampil selama menunggu Google. Pembaruan otomatis di belakang tidak ditandai.
+const SENYAP = ['revisi.daftar', 'nomor.info', 'manual.nomor', 'logout'];
+let sibuk = 0;
+function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 function api(aksi, data) {
   return new Promise((ya, tidak) => {
+    const tanda = !SENYAP.includes(aksi);
+    if (tanda) tandaSibuk(1);
+    const selesai = () => { if (tanda) tandaSibuk(-1); };
     const gagal = m => {
-      if (m === 'SESI_HABIS') { alert('Sesi habis, silakan masuk lagi.'); token = ''; $('#app').hidden = true; $('#masuk').hidden = false; }
+      selesai();
+      if (m === 'SESI_HABIS') { if (token) { token = ''; alert('Sesi habis, silakan masuk lagi.'); $('#app').hidden = true; $('#masuk').hidden = false; } }
       else pesan(m);
       tidak(new Error(m));
     };
-    google.script.run.withSuccessHandler(r => r.ok ? ya(r.data) : gagal(r.pesan))
+    google.script.run.withSuccessHandler(r => r.ok ? (selesai(), ya(r.data)) : gagal(r.pesan))
       .withFailureHandler(e => gagal(e.message)).api(aksi, token, data);
   });
 }
+// Server Google "dibangunkan" sejak halaman login dibuka agar tombol Masuk tidak menunggu dari awal
+google.script.run.withSuccessHandler(() => {}).withFailureHandler(() => {}).api('bangun', '', {});
 // Satu penangan submit: tombol dikunci agar data tidak terkirim ganda
 function onKirim(id, fn) {
   $(id).onsubmit = async e => {
     e.preventDefault();
     const f = e.target, b = f.querySelector('.utama');
-    b.disabled = true;
-    try { await fn(Object.fromEntries(new FormData(f)), f); } catch (_) {} finally { b.disabled = false; }
+    const data = Object.fromEntries(new FormData(f)), label = b.textContent, tunggu = '⏳ Memproses...';
+    b.disabled = true; b.textContent = tunggu;
+    try { await fn(data, f); } catch (_) {} finally { b.disabled = false; if (b.textContent === tunggu) b.textContent = label; }
   };
 }
 function buka(h) {
@@ -245,7 +256,7 @@ onKirim('#fLogin', async (d, f) => {
   $('#avatar').textContent = String(saya.Nama || '?').charAt(0).toUpperCase();
   document.querySelectorAll('.sup').forEach(b => b.hidden = saya.Peran !== 'Supervisor');
   $('#masuk').hidden = true; $('#app').hidden = false;
-  buka('dash'); kartu(); muatCustomer().then(muatHarga).then(muatInvoice).then(muatBayar);
+  buka('dash'); kartu(); muatAwal().catch(() => {});
   if (saya.Peran === 'Supervisor') muatRevisi();
 });
 onKirim('#fCust', async (d, f) => { await api('customer.simpan', d); f.hidden = true; pesan('Customer disimpan'); await muatCustomer(); });
@@ -536,14 +547,26 @@ function hitung() {
   cekHarga(r);
   $('#hitung').textContent = (barisCentang().length ? 'Dicentang: ' : '') + r.length + ' baris terbaca | ' + r.reduce((t, x) => t + +x[3], 0) + ' unit | Nilai jasa Rp ' + rp(r.reduce((t, x) => t + +x[4], 0));
 }
-async function muatInvoice() {
+function isiPilihCustomer() {
+  if (ubahId) return;
   const sel = $('#fInv').CustomerID, lama = sel.value;
-  if (!ubahId) sel.innerHTML = '<option value="">Pilih customer</option>' + customer.filter(c => c.Aktif === 'YA' && /^T([1-9]|1[013-9]|2\d|3\d|40|4[4-9]|5[01])$/.test(c.TemplateID))
+  sel.innerHTML = '<option value="">Pilih customer</option>' + customer.filter(c => c.Aktif === 'YA' && /^T([1-9]|1[013-9]|2\d|3\d|40|4[4-9]|5[01])$/.test(c.TemplateID))
     .sort((a, b) => a.Nama.localeCompare(b.Nama)).map(c => `<option value="${esc(c.CustomerID)}">${esc(c.Nama)}</option>`).join('');
-  if (!ubahId) sel.value = lama;
+  sel.value = lama;
+}
+async function muatInvoice() {
+  isiPilihCustomer();
   invoice = await api('invoice.list');
   tampilInvoice();
   if ($('#fInv').CustomerID.value) lihatKet();
+}
+// Customer, daftar harga, dan invoice diminta sekaligus, tidak antre satu-satu
+async function muatAwal() {
+  const [c, h, d] = await Promise.all([api('customer.list'), api('harga.list'), api(saya.Peran === 'Supervisor' ? 'bayar.data' : 'invoice.list')]);
+  customer = c; harga = h;
+  tabelCustomer(); isiPilihCustomer(); tampilHarga(); isiPilihHarga();
+  await muatBayar(d);
+  kartu();
 }
 const BULAN_NAMA = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 let bulanPilih = ''; // kosong = bulan berjalan
@@ -677,7 +700,8 @@ onKirim('#fInv', async (d, f) => {
   muatNomor();
   if (bulanPilih !== 'semua') bulanPilih = r.Tanggal.slice(0, 7);
   muatDraf();
-  await muatInvoice(); await buatPdf(r.InvoiceID);
+  muatInvoice().catch(() => {});
+  buatPdf(r.InvoiceID);
 });
 
 /* Tabel ketik / ubah. Satu kolom: [judul, nomor isian (0-6), bagian ke-, jenis]
@@ -1057,7 +1081,7 @@ $('#simpanDraf').onclick = async e => {
     drafId = r.DrafID; drafVersi = r.Versi; kotor = false;
     tandaiDraf();
     pesan('Draf tersimpan. Bisa dilanjutkan kapan saja.');
-    await muatDraf();
+    muatDraf();
   } catch (_) {} finally { e.target.disabled = false; }
 };
 /* Centang baris di dalam draf */
@@ -1178,7 +1202,7 @@ onKirim('#fSandi', async (d, f) => { await api('sandi.ganti', d); f.reset(); pes
 
 document.querySelectorAll('nav [data-h]').forEach(b => b.onclick = () => { buka(b.dataset.h); if (b.dataset.h === 'user') muatUser(); if (b.dataset.h === 'inv') muatInvoice(); });
 $('#burger').onclick = () => $('#menu').classList.toggle('buka');
-$('#keluar').onclick = async () => { await api('logout'); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; faktur = []; fpUbah = {}; $('#tFp').innerHTML = ''; manual = []; $('#tManual').innerHTML = ''; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
+$('#keluar').onclick = () => { api('logout').catch(() => {}); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; faktur = []; fpUbah = {}; $('#tFp').innerHTML = ''; manual = []; $('#tManual').innerHTML = ''; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
 $('#baru').onclick = () => formCustomer();
 $('#cari').oninput = () => { $('#tCust').dataset.awal = '1'; tabelCustomer(); };
 $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustomer(customer.find(c => c.CustomerID === id)); };
@@ -1186,10 +1210,10 @@ $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustome
 /* Penerimaan, bukti potong, laporan */
 let terima = [];
 const inv = id => invoice.find(x => x.InvoiceID === id) || {};
-async function muatBayar() {
+async function muatBayar(siap) {
   // Admin tidak membuka data pembayaran, cukup daftar invoice
-  if (saya.Peran !== 'Supervisor') { invoice = await api('invoice.list'); return tampilInvoice(); }
-  const d = await api('bayar.data');
+  if (saya.Peran !== 'Supervisor') { invoice = siap || await api('invoice.list'); return tampilInvoice(); }
+  const d = siap || await api('bayar.data');
   invoice = d.invoice; terima = d.terima;
   const buka = invoice.filter(x => x.Status !== 'Batal');
   $('#custBayar').innerHTML = opsi(buka.map(x => x.Nama));
@@ -1303,7 +1327,7 @@ $('#tBupot').onclick = async e => {
   pesan('Bukti potong disimpan'); await muatBayar();
 };
 document.querySelectorAll('nav [data-h=bayar], nav [data-h=bupot], nav [data-h=jadwal], nav [data-h=lap], nav [data-h=ppn], nav [data-h=fp], nav [data-h=dash]')
-  .forEach(b => b.addEventListener('click', muatBayar));
+  .forEach(b => b.addEventListener('click', () => muatBayar()));
 
 /* Pengingat WA */
 let tagih = [];
@@ -1389,7 +1413,7 @@ async function muatNomor() {
     const tgl = tglNomor(), r = await api('nomor.info', { Tanggal: tgl });
     daftarNomor = r.booking;
     $('#catatanNomor').innerHTML = `${BULAN_NAMA[tgl.slice(5, 7) - 1]} ${tgl.slice(0, 4)}: nomor terakhir terpakai <b>${r.terakhir ? tiga(r.terakhir.urut) + ' (' + esc(r.terakhir.pic) + ')' : 'belum ada'}</b>. Nomor yang bisa diambil: <b>${tiga(r.berikut)}</b>.`;
-    $('#fNomor').Dari.placeholder = tiga(r.berikut);
+    isiDari($('#fNomor').Dari, r.berikut);
     const sup = saya.Peran === 'Supervisor';
     $('#tNomor').innerHTML = daftarNomor.length ? '<tr><th>Nomor terkunci<th>Customer<th>Diambil oleh<th></tr>' + daftarNomor.map(b =>
       `<tr><td><b>${tiga(b.urut)}</b><td>${esc(b.customer || '-')}<td>${esc(b.pic)}<td>` +
@@ -1402,9 +1426,9 @@ onKirim('#fNomor', async (d, f) => {
   const c = customer.find(x => x.Nama.toLowerCase() === nama);
   if (nama && !c) return pesan('Pilih nama customer dari daftar, atau kosongkan');
   try {
-    const n = await api('nomor.ambil', { Tanggal: tglNomor(), Dari: d.Dari, Jumlah: d.Jumlah, CustomerID: c ? c.CustomerID : '' });
+    const [n, catatan] = await ambilOtomatis('nomor.ambil', { Tanggal: tglNomor(), Dari: d.Dari, Jumlah: d.Jumlah, CustomerID: c ? c.CustomerID : '' }, f.Dari);
     $('#hasilNomor').style.color = '#15803d';
-    $('#hasilNomor').textContent = 'Nomor ' + n.join(', ') + ' sudah terkunci atas nama Anda.';
+    $('#hasilNomor').textContent = catatan + 'Nomor ' + n.join(', ') + ' sudah terkunci atas nama Anda.';
     f.reset();
   } catch (e) {
     $('#hasilNomor').style.color = '#c0262d';
@@ -2025,7 +2049,7 @@ async function nomorInfoM() {
     const tgl = tglM_(), r = await api('manual.nomor', { Tanggal: tgl });
     kunciManual = r.booking;
     $('#mCatatan').innerHTML = `Tahun ${tgl.slice(0, 4)}: nomor terakhir terpakai <b>${r.terakhir ? tiga(r.terakhir.urut) + ' (' + esc(r.terakhir.pic) + ')' : 'belum ada'}</b>. Nomor yang bisa diambil: <b>${tiga(r.berikut)}</b>.`;
-    $('#fMNomor').Dari.placeholder = tiga(r.berikut);
+    isiDari($('#fMNomor').Dari, r.berikut);
     $('#mKunci').innerHTML = kunciManual.length ? '<tr><th>Nomor terkunci<th>Diambil oleh<th></tr>' + kunciManual.map(b =>
       `<tr><td><b>${tiga(b.urut)}</b><td>${esc(b.pic)}<td>` + (b.milik ? `<button type="button" data-pakai="${esc(b.id)}">Pakai</button> ` : '') +
       (b.milik || saya.Peran === 'Supervisor' ? `<button type="button" data-lepas="${esc(b.id)}">Lepas</button>` : '') + '</tr>').join('') : '';
@@ -2033,9 +2057,9 @@ async function nomorInfoM() {
 }
 onKirim('#fMNomor', async (d, f) => {
   try {
-    const n = await api('manual.ambil', { Tanggal: tglM_(), Dari: d.Dari, Jumlah: d.Jumlah });
+    const [n, catatan] = await ambilOtomatis('manual.ambil', { Tanggal: tglM_(), Dari: d.Dari, Jumlah: d.Jumlah }, f.Dari);
     $('#mHasil').style.color = '#15803d';
-    $('#mHasil').textContent = 'Nomor ' + n.join(', ') + ' sudah terkunci atas nama Anda.';
+    $('#mHasil').textContent = catatan + 'Nomor ' + n.join(', ') + ' sudah terkunci atas nama Anda.';
     f.reset();
   } catch (e) {
     $('#mHasil').style.color = '#c0262d';
@@ -2139,6 +2163,7 @@ $('#periodeInv').onclick = e => {
   if (g === undefined) return;
   if (ubahId) return pesan('Selesaikan atau batalkan dulu invoice yang sedang diubah');
   geser.inv = Number(g); gambarPeriode();
+  $('#fNomor').Dari.value = ''; $('#hasilNomor').textContent = '';
   const f = $('#fInv');
   f.Tanggal.value = tanggalPeriode(geser.inv); f.Urut.value = '';
   f.Tanggal.dispatchEvent(new Event('change', { bubbles: true }));
@@ -2149,6 +2174,7 @@ $('#periodeM').onclick = e => {
   const g = e.target.dataset.g;
   if (g === undefined) return;
   geser.manual = Number(g); gambarPeriode();
+  $('#fMNomor').Dari.value = ''; $('#mHasil').textContent = '';
   if (manualID) baruM();
   const f = fM();
   f.Tanggal.value = tanggalPeriode(geser.manual); f.Periode.value = judulBulan(bulanDari(geser.manual)); f.Urut.value = '';
@@ -2220,3 +2246,37 @@ $('#grid').addEventListener('change', e => {
   const asal = k[1] === 5 || (jenisGrid === 'T27' && k[1] === 1) || (jenisGrid === 'T26' && k[3] === 'q') ? 'kat' : k[3] === 'p' || (jenisGrid === 'T26' && k[1] === 4) ? 'harga' : '';
   if (asal && isiBaris(e.target.closest('tr'), asal)) hitung();
 });
+
+/* ---------- Nomor berikutnya ---------- */
+// Kotak "Mulai nomor" selalu berisi nomor kosong berikutnya, kecuali sedang diketik sendiri
+function isiDari(el, berikut) {
+  if (document.activeElement !== el && (!el.value || el.value === el.dataset.auto || Number(el.value) < berikut)) el.value = berikut;
+  el.dataset.auto = String(berikut); el.placeholder = tiga(berikut); el.autocomplete = 'off';
+}
+// Nomor yang diminta sudah terpakai: langsung diambilkan nomor kosong berikutnya
+async function ambilOtomatis(aksi, data, el) {
+  const diminta = data.Dari;
+  if (diminta === el.dataset.auto) data.Dari = '';
+  try {
+    const n = await api(aksi, data);
+    el.value = '';
+    return [n, ''];
+  } catch (e) {
+    if (!data.Dari || !/sudah dipakai/i.test(e.message)) throw e;
+    const n = await api(aksi, { ...data, Dari: '' });
+    el.value = '';
+    return [n, 'Nomor ' + tiga(diminta) + ' sudah dipakai, jadi diambilkan yang berikutnya. '];
+  }
+}
+
+/* ---------- Muat ulang tanpa keluar ---------- */
+$('#muatUlang').onclick = async e => {
+  const tombol = e.currentTarget, halaman = [...document.querySelectorAll('main section')].find(s => !s.hidden);
+  const tambahan = { inv: [muatNomor, muatDraf], manual: [muatM, nomorInfoM], user: [muatUser], revisi: [muatRevisi], wa: [muatWA], ppn: [muatRekonPPN], fp: [muatFP] };
+  tombol.disabled = true;
+  try {
+    await Promise.all([muatAwal(), ...((halaman && tambahan[halaman.id]) || []).map(f => f())]);
+    pesan('Data sudah diperbarui');
+  } catch (_) {} finally { tombol.disabled = false; }
+};
+$('#keluar').addEventListener('click', () => { $('#fNomor').Dari.value = $('#fMNomor').Dari.value = ''; });
