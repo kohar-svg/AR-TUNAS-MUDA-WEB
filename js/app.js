@@ -7,7 +7,7 @@ function pesan(t) {
   clearTimeout(p.t); p.t = setTimeout(() => p.hidden = true, 3500);
 }
 // Penanda "Memproses..." hanya untuk masuk, simpan, hapus, dan unduh. Memuat daftar berjalan diam-diam.
-const DITANDAI = /^(login|sandi\.ganti)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim)$/;
+const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap)$/;
 let sibuk = 0;
 function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 function api(aksi, data) {
@@ -32,9 +32,9 @@ function onKirim(id, fn) {
   $(id).onsubmit = async e => {
     e.preventDefault();
     const f = e.target, b = f.querySelector('.utama');
-    const data = Object.fromEntries(new FormData(f)), label = b.textContent, tunggu = '⏳ Memproses...';
-    b.disabled = true; b.textContent = tunggu;
-    try { await fn(data, f); } catch (_) {} finally { b.disabled = false; if (b.textContent === tunggu) b.textContent = label; }
+    const data = Object.fromEntries(new FormData(f)), label = b.innerHTML;
+    b.disabled = true; b.innerHTML = '<span class="putar"></span>Memproses...';
+    try { await fn(data, f); } catch (_) {} finally { b.disabled = false; if (b.querySelector('.putar')) b.innerHTML = label; }
   };
 }
 function buka(h) {
@@ -43,6 +43,7 @@ function buka(h) {
   $('#menu').classList.remove('buka');
 }
 /* ---------- Dashboard ---------- */
+const NAMA_BLN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const BULAN_PENDEK = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const isoLokal = d => d.toLocaleDateString('sv-SE');
 const geserHari = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return isoLokal(d); };
@@ -51,6 +52,7 @@ const namaBulan = b => BULAN_PENDEK[b.slice(5) - 1] + ' ' + b.slice(2, 4);
 const total = (daftar, f) => daftar.reduce((s, x) => s + Number(f(x) || 0), 0);
 const singkat = n => n >= 1e9 ? +(n / 1e9).toFixed(1) + ' M' : n >= 1e6 ? +(n / 1e6).toFixed(1) + ' jt' : n >= 1e3 ? Math.round(n / 1e3) + ' rb' : String(n);
 let rentangTren = 'bulan';
+const PP = {}; // pilihan periode tiap menu
 
 function sparkline(nilai) {
   const maks = Math.max(1, ...nilai), min = Math.min(0, ...nilai);
@@ -118,7 +120,8 @@ function kartu() {
   if (!saya) return;
   const sup = saya.Peran === 'Supervisor';
   const hari = isoLokal(new Date()), bln = hari.slice(0, 7), blnLalu = geserBulan(bln, -1);
-  const sah = invoice.filter(x => x.Status !== 'Batal');
+  // Admin AR hanya melihat hasil buatannya sendiri di dasbor; daftar di menu Invoice tetap lengkap
+  const sah = invoice.filter(x => x.Status !== 'Batal' && (sup || x.DibuatOleh === saya.Username));
   const uang = sup ? terima : [];
   const sisa = x => Number(x.Sisa ?? (x.TotalTagihan - x.PPh23));
   const buka = sup ? sah.filter(x => sisa(x) > 1) : [];
@@ -131,28 +134,45 @@ function kartu() {
   const piutangPada = d => total(sah.filter(x => x.Tanggal <= d), x => x.TotalTagihan - x.PPh23) - total(uang.filter(t => t.TglBayar <= d), t => Number(t.Diterima) + Number(t.Klaim));
   const duit = n => 'Rp ' + rp(n);
 
-  const invHari = nilaiInv(x => x.Tanggal === hari), invBulan = total(invBln, x => x.TotalTagihan);
+  const invHari = nilaiInv(x => x.Tanggal === hari);
   const diHari = nilaiTerima(t => t.TglBayar === hari), diBulan = nilaiTerima(t => t.TglBayar.slice(0, 7) === bln);
-  const k = [
+  const tampilKartu = ([ikon, judul, nilai, ket, garis, warna]) =>
+    `<div class="k" style="background:linear-gradient(135deg,${warna})"><em>${ikon}</em><span>${judul}</span><b title="${nilai}">${nilai}</b><small>${ket}</small>${sparkline(garis)}</div>`;
+  const per6 = f => bulan6.map(b => f(sah.filter(x => x.Tanggal.slice(0, 7) === b), b));
+  const namaPanjang = b => NAMA_BLN[b.slice(5) - 1] + ' ' + b.slice(0, 4);
+  const kartuBulan = (b, judul) => {
+    const d = sah.filter(x => x.Tanggal.slice(0, 7) === b), masuk = uang.filter(t => t.TglBayar.slice(0, 7) === b);
+    const lunas = d.filter(x => x.Status === 'Lunas');
+    return `<h3 class="judulBaris">${judul} · ${namaPanjang(b)}</h3>` + [
+      ['📈', 'Invoice', duit(total(d, x => x.TotalTagihan)), d.length + ' invoice', per6(a => total(a, x => x.TotalTagihan)), '#22b455,#0f7f37'],
+      ['🚚', 'Nilai jasa', duit(total(d, x => x.NilaiJasa)), 'Belum termasuk PPN', per6(a => total(a, x => x.NilaiJasa)), '#64748b,#334155'],
+      ['🧮', 'PPN', duit(total(d, x => x.PPN)), 'Sudah termasuk di tagihan', per6(a => total(a, x => x.PPN)), '#8b5cf6,#6025c9'],
+      sup ? ['💰', 'Diterima', duit(total(masuk, t => t.Diterima)), masuk.length + ' penerimaan di bulan ini', bulan6.map(m => nilaiTerima(t => t.TglBayar.slice(0, 7) === m)), '#2aa3f5,#0c6fd1']
+        : ['✅', 'Sudah lunas', duit(total(lunas, x => x.TotalTagihan)), lunas.length + ' dari ' + d.length + ' invoice', per6(a => total(a.filter(x => x.Status === 'Lunas'), x => x.TotalTagihan)), '#2aa3f5,#0c6fd1']
+    ].map(tampilKartu).join('');
+  };
+  const sisaBulan = b => duit(total(buka.filter(x => x.Tanggal.slice(0, 7) === b), sisa));
+  const lebihLama = total(buka.filter(x => x.Tanggal.slice(0, 7) < blnLalu), sisa);
+  const belumLunas = sah.filter(x => x.Status !== 'Lunas');
+  const lain = [
     ['🛍️', 'Invoice hari ini', duit(invHari), banding(invHari, nilaiInv(x => x.Tanggal === geserHari(hari, -1)), 'kemarin'), hari14.map(d => nilaiInv(x => x.Tanggal === d)), '#2f7bff,#1450d8'],
-    ['📈', 'Invoice bulan ini', duit(invBulan), banding(invBulan, nilaiInv(x => x.Tanggal.slice(0, 7) === blnLalu), 'bulan lalu'), bulan6.map(b => nilaiInv(x => x.Tanggal.slice(0, 7) === b)), '#22b455,#0f7f37'],
-    sup && ['🚚', 'Nilai jasa bulan ini', duit(total(invBln, x => x.NilaiJasa)), 'Belum termasuk PPN', bulan6.map(b => total(sah.filter(x => x.Tanggal.slice(0, 7) === b), x => x.NilaiJasa)), '#64748b,#334155'],
-    sup && ['🧮', 'PPN bulan ini', duit(total(invBln, x => x.PPN)), 'Sudah termasuk di tagihan', bulan6.map(b => total(sah.filter(x => x.Tanggal.slice(0, 7) === b), x => x.PPN)), '#8b5cf6,#6025c9'],
     sup && ['💵', 'Diterima hari ini', duit(diHari), banding(diHari, nilaiTerima(t => t.TglBayar === geserHari(hari, -1)), 'kemarin'), hari14.map(d => nilaiTerima(t => t.TglBayar === d)), '#ffab2e,#ee7a08'],
-    sup && ['💰', 'Diterima bulan ini', duit(diBulan), banding(diBulan, nilaiTerima(t => t.TglBayar.slice(0, 7) === blnLalu), 'bulan lalu'), bulan6.map(b => nilaiTerima(t => t.TglBayar.slice(0, 7) === b)), '#2aa3f5,#0c6fd1'],
-    ['👥', 'Total customer', rp(aktif), new Set(invBln.map(x => x.CustomerID)).size + ' ditagih bulan ini', bulan6.map(b => new Set(sah.filter(x => x.Tanggal.slice(0, 7) === b).map(x => x.CustomerID)).size), '#f4568a,#d91e5e'],
-    sup && ['⏳', 'Sisa piutang', duit(total(buka, sisa)), buka.length + ' invoice belum lunas', hari14.map(piutangPada), '#1fc8c2,#0b918d']
+    ['👥', sup ? 'Total customer' : 'Customer saya bulan ini', rp(sup ? aktif : new Set(invBln.map(x => x.CustomerID)).size), new Set(invBln.map(x => x.CustomerID)).size + ' ditagih bulan ini', per6(a => new Set(a.map(x => x.CustomerID)).size), '#f4568a,#d91e5e'],
+    sup ? ['⏳', 'Sisa piutang (gabungan)', duit(total(buka, sisa)), buka.length + ' invoice belum lunas<br>Bulan lalu ' + sisaBulan(blnLalu) + ' · bulan ini ' + sisaBulan(bln) + (lebihLama > 0 ? ' · lebih lama Rp ' + rp(lebihLama) : ''), hari14.map(piutangPada), '#1fc8c2,#0b918d']
+      : ['⏳', 'Invoice belum lunas', duit(total(belumLunas, x => x.TotalTagihan)), belumLunas.length + ' invoice buatan saya', per6(a => total(a.filter(x => x.Status !== 'Lunas'), x => x.TotalTagihan)), '#1fc8c2,#0b918d']
   ].filter(Boolean);
-  $('#kartu').style.setProperty('--n', k.length > 6 ? 4 : k.length);
-  $('#kartu').innerHTML = k.map(([ikon, judul, nilai, ket, garis, warna]) =>
-    `<div class="k" style="background:linear-gradient(135deg,${warna})"><em>${ikon}</em><span>${judul}</span><b title="${nilai}">${nilai}</b><small>${ket}</small>${sparkline(garis)}</div>`).join('');
+  $('#kartu').style.setProperty('--n', 4);
+  $('#kartu').innerHTML = kartuBulan(blnLalu, 'Bulan lalu') + kartuBulan(bln, 'Bulan berjalan') +
+    `<h3 class="judulBaris">Hari ini dan keseluruhan${sup ? '' : ' (buatan saya)'}</h3>` + lain.map(tampilKartu).join('');
 
   // Tren: harian untuk bulan ini, atau bulanan untuk 6 bulan
-  const titik = rentangTren === 'bulan' ? Array.from({ length: Number(hari.slice(8)) }, (_, i) => bln + '-' + String(i + 1).padStart(2, '0')) : bulan6;
+  const hariDalam = (b, n) => Array.from({ length: n }, (_, i) => b + '-' + String(i + 1).padStart(2, '0'));
+  const titik = rentangTren === 'bulan' ? hariDalam(bln, Number(hari.slice(8)))
+    : rentangTren === 'lalu' ? hariDalam(blnLalu, new Date(blnLalu.slice(0, 4), blnLalu.slice(5), 0).getDate()) : bulan6;
   const n = titik[0].length;
   const seri = [{ nama: 'Invoice', warna: '#1565f0', nilai: titik.map(d => nilaiInv(x => x.Tanggal.slice(0, n) === d)) }];
   if (sup) seri.push({ nama: 'Diterima', warna: '#16a34a', nilai: titik.map(d => nilaiTerima(t => t.TglBayar.slice(0, n) === d)) });
-  const tren = `<div class="panel lebar5"><h4>Tren Invoice${sup ? ' vs Penerimaan' : ''}<select id="pilihTren"><option value="bulan">Bulan ini</option><option value="6">6 bulan</option></select></h4>` +
+  const tren = `<div class="panel lebar5"><h4>Tren Invoice${sup ? ' vs Penerimaan' : ''}<select id="pilihTren"><option value="bulan">Bulan ini</option><option value="lalu">Bulan lalu</option><option value="6">6 bulan</option></select></h4>` +
     grafikGaris(titik.map(d => n === 10 ? d.slice(8) : namaBulan(d)), seri) + '</div>';
 
   const jumlahStatus = s => sah.filter(x => x.Status === s).length;
@@ -196,6 +216,7 @@ function kartu() {
   lencana.textContent = lewat; lencana.hidden = !lewat;
 }
 $('#logoNav').src = $('.merek img').src;
+$('#memuat img').src = $('.merek img').src;
 $('#hariIni').textContent = '📅 ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 const keHalaman = h => document.querySelector(`nav [data-h=${h}]`).click();
 $('#papan').onclick = e => { if (e.target.dataset.ke) keHalaman(e.target.dataset.ke); };
@@ -606,7 +627,9 @@ function tampilInvoice() {
   $('#bulanInv').value = pilih;
   // Saat mencari, semua bulan ikut diperiksa
   const mencari = Object.values(saring).some(v => v);
-  const daftar = sah.filter(x => mencari ? cocokSaring(x) : pilih === 'semua' || x.Tanggal.slice(0, 7) === pilih)
+  const P = PP.inv;
+  if (P && P.mode !== 'tanggal') { P.atur(pilih === 'semua' ? 'semua' : 'bulan'); if (pilih !== 'semua') P.set(pilih); }
+  const daftar = sah.filter(x => mencari ? cocokSaring(x) : P && P.mode === 'tanggal' ? P.cocok(x.Tanggal) : pilih === 'semua' || x.Tanggal.slice(0, 7) === pilih)
     .sort(urutNomor);
   $('#infoSaring').textContent = mencari ? daftar.length + ' invoice ditemukan (dicari di semua bulan)' : '';
   const nilaiKolom = { NoInvoice: x => x.NoInvoice, Nama: x => x.Nama, TotalTagihan: x => rp(x.TotalTagihan), PPN: x => rp(x.PPN || 0), PPh23: x => rp(x.PPh23), PIC: x => x.PIC || x.DibuatOleh };
@@ -767,7 +790,8 @@ function barisHtml(isi) {
       : `value="${esc(v)}"` + ('qpjn'.includes(k[3] || '-') ? ' class="angka" inputmode="numeric"' : '')
         + (k[3] === 't' ? ' list="dlJam" autocomplete="off" inputmode="numeric" placeholder="jam"' : '') + (k[3] === 'k' ? ' readonly tabindex="-1"' : '')
         + (jenisGrid === 'sewa' && n === 3 ? ' list="dlTujuan" autocomplete="off" style="min-width:320px"' : '') + (jenisGrid === 'sewa' && k[3] === 'w' ? ' placeholder="tgl" style="min-width:110px"' : '');
-    return `<td><input data-n="${n}" aria-label="${esc(k[0])}" ${atribut}>`;
+    const combo = jenisGrid === 'sewa' ? '' : /^(Ket\.|Keterangan|Kategori|Tipe)$/.test(k[0]) ? 'dlKat' : /^(Tujuan|Kota)$/.test(k[0]) ? 'dlKota' : '';
+    return `<td><input data-n="${n}" aria-label="${esc(k[0])}" ${atribut}${combo ? ` list="${combo}" autocomplete="off"` : ''}>`;
   }).join('') + '<td><button type="button" data-buang title="Hapus baris">✕</button></tr>';
 }
 // Format ini harganya per truk: baris lanjutan dengan nomor polisi sama boleh tanpa harga
@@ -1229,12 +1253,17 @@ async function muatBayar(siap) {
   $('#tTerima').innerHTML = '<tr><th>Tanggal<th>No. Invoice<th>Customer<th>Diterima<th>Klaim<th>Referensi<th></tr>' + terima.slice().reverse().map(t =>
     `<tr><td>${esc(t.TglBayar)}<td>${esc(inv(t.InvoiceID).NoInvoice)}<td>${esc(inv(t.InvoiceID).Nama)}<td>${rp(t.Diterima)}<td>${rp(t.Klaim)}<td>${esc(t.Referensi)}<td>` +
     (saya.Peran === 'Supervisor' ? `<button type="button" data-batal="${esc(t.TerimaID)}">Batal</button>` : '') + '</tr>').join('');
-  const pph = invoice.filter(x => Number(x.PPh23) > 0).sort((a, b) => !!a.NoBupot - !!b.NoBupot || urutNomor(a, b));
+  tampilBupot();
+  tampilJadwal();
+  laporan(); tampilPPN(); tampilFP(); tampilInvoice();
+}
+const daftarBupot = () => invoice.filter(x => x.Status !== 'Batal' && Number(x.PPh23) > 0 && (!PP.bupot || PP.bupot.cocok(x.Tanggal)))
+  .sort((a, b) => !!a.NoBupot - !!b.NoBupot || urutNomor(a, b));
+function tampilBupot() {
+  const pph = daftarBupot();
   $('#tBupot').innerHTML = '<tr><th>No. Invoice<th>Customer<th>PPh 23<th>No. bukti potong<th>Tanggal<th></tr>' + pph.map(x =>
     `<tr><td>${esc(x.NoInvoice)}<td>${esc(x.Nama)}<td>${rp(x.PPh23)}<td><input value="${esc(x.NoBupot)}" placeholder="Belum diterima"><td><input type="date" value="${esc(x.TglBupot)}"><td><button data-id="${esc(x.InvoiceID)}">Simpan</button></tr>`).join('');
   pasangCariBupot(pph);
-  tampilJadwal();
-  laporan(); tampilPPN(); tampilFP(); tampilInvoice();
 }
 function tabelBuka() {
   const nama = $('#bCust').value.trim().toLowerCase();
@@ -1823,8 +1852,8 @@ const ppnFaktur = x => x.KodePajak === '08' ? Math.round(Number(x.NilaiJasa) * 1
 $('#pBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
 function tampilPPN() {
   if (!saya || saya.Peran !== 'Supervisor') return;
-  const bln = $('#pBulan').value;
-  const daftar = invoice.filter(x => x.Status !== 'Batal' && x.Tanggal.slice(0, 7) === bln).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
+  const bln = $('#pBulan').value, P = PP.ppn, rentang = !!P && P.mode === 'tanggal';
+  const daftar = invoice.filter(x => x.Status !== 'Batal' && (rentang ? P.cocok(x.Tanggal) : x.Tanggal.slice(0, 7) === bln)).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
   const jumlah = d => [d.length, total(d, x => x.NilaiJasa), total(d, dpp), total(d, ppnFaktur), total(d, x => x.TotalTagihan)];
   const selisih = v => v === null ? '-' : v === 0 ? '<span class="lunas">✔ Cocok</span>' : `<b style="color:#c0262d">${rp(v)}</b>`;
   ppnRekap = [['Kode pajak', 'Jumlah invoice', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan', 'DPP Coretax', 'PPN Coretax', 'Selisih DPP', 'Selisih PPN']];
@@ -1842,6 +1871,11 @@ function tampilPPN() {
   ppnRekap.push(['TOTAL (PPN dipungut: 04 + 05)', s[0], rp(s[1]), rp(s[2]), rp(s[3]), rp(s[4]), '', '', '', '']);
   $('#tPpn').innerHTML = '<tr>' + ppnRekap[0].map(v => '<th>' + v).join('') + '<th></tr>' + baris +
     `<tr><td><b>TOTAL</b><br><small>PPN dipungut 04+05</small><td><b>${s[0]}</b><td><b>${rp(s[1])}</b><td><b>${rp(s[2])}</b><td><b>${rp(s[3])}</b><td><b>${rp(s[4])}</b><td colspan="5"></tr>`;
+  // Pencocokan Coretax hanya per bulan; untuk rentang tanggal kolomnya tidak dipakai
+  if (rentang) {
+    ppnRekap = ppnRekap.map(r => r.slice(0, 6));
+    $('#tPpn').innerHTML = ppnRekap.map((r, i) => '<tr>' + r.map(v => (i ? '<td>' : '<th>') + esc(v)).join('') + '</tr>').join('');
+  }
   ppnRinci = [['Kode', 'No. Invoice', 'Tanggal', 'Customer', 'NPWP', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan']];
   KODE_PPN.forEach(k => {
     const d = daftar.filter(x => x.KodePajak === k);
@@ -1851,7 +1885,7 @@ function tampilPPN() {
     ppnRinci.push(['SUBTOTAL ' + k, '', '', '', '', rp(j[1]), rp(j[2]), rp(j[3]), rp(j[4])]);
   });
   $('#tPpnRinci').innerHTML = ppnRinci.map((r, i) => '<tr>' + r.map(v => (i ? '<td>' : '<th>') + (/^SUBTOTAL/.test(r[0]) ? '<b>' + esc(v) + '</b>' : esc(v))).join('') + '</tr>').join('')
-    + (ppnRinci.length === 1 ? '<tr><td colspan="9">Belum ada invoice di bulan ini.</tr>' : '');
+    + (ppnRinci.length === 1 ? '<tr><td colspan="9">Belum ada invoice di periode ini.</tr>' : '');
 }
 async function muatRekonPPN() { try { rekonPPN = await api('ppn.rekon'); tampilPPN(); } catch (_) {} }
 $('#pBulan').onchange = tampilPPN;
@@ -1863,7 +1897,7 @@ $('#tPpn').onclick = async e => {
   catch (_) { e.target.disabled = false; }
 };
 document.querySelectorAll('[data-ppn]').forEach(tombol => tombol.onclick = async () => {
-  const [th, bl] = $('#pBulan').value.split('-'), nama = 'Laporan PPN ' + BULAN_NAMA[bl - 1] + ' ' + th;
+  const nama = 'Laporan PPN ' + PP.ppn.judul();
   tombol.disabled = true;
   try {
     const r = await api('laporan.unduh', { Format: tombol.dataset.ppn, Judul: nama.toUpperCase(), Nama: nama, Rekap: ppnRekap, Rinci: ppnRinci });
@@ -1999,8 +2033,9 @@ function baruM() {
   jenisM(true); nomorInfoM();
 }
 function tampilM() {
-  const bln = $('#mBulan').value;
-  const d = manual.filter(x => !bln || x.Tanggal.startsWith(bln)).sort((a, b) => b.Nomor.slice(-4).localeCompare(a.Nomor.slice(-4)) || parseInt(b.Nomor, 10) - parseInt(a.Nomor, 10));
+  const bln = $('#mBulan').value, P = PP.manual;
+  if (P && P.mode === 'bulan' && bln) P.set(bln);
+  const d = manual.filter(x => P ? P.cocok(x.Tanggal) : !bln || x.Tanggal.startsWith(bln)).sort((a, b) => b.Nomor.slice(-4).localeCompare(a.Nomor.slice(-4)) || parseInt(b.Nomor, 10) - parseInt(a.Nomor, 10));
   $('#mTotal').textContent = d.length + ' tagihan · Total Rp ' + rp(total(d, x => x.Total));
   const sup = saya.Peran === 'Supervisor';
   $('#alatM').hidden = !sup;
@@ -2288,3 +2323,112 @@ $('#muatUlang').onclick = async e => {
   } catch (_) {} finally { tombol.disabled = false; }
 };
 $('#keluar').addEventListener('click', () => { $('#fNomor').Dari.value = $('#fMNomor').Dari.value = ''; });
+
+/* ---------- Combo Keterangan dan Kota dari Daftar Harga customer ---------- */
+['dlKat', 'dlKota'].forEach(id => { const el = document.createElement('datalist'); el.id = id; document.body.append(el); });
+$('#grid').addEventListener('focusin', () => {
+  $('#dlKat').innerHTML = opsi(daftarKat().map(h => h.Catatan));
+  $('#dlKota').innerHTML = opsi(hargaCust().filter(h => !lembur(h)).map(h => String(h.Rute || '').split(/\s*-\s*/).pop()));
+});
+
+/* ---------- Pilihan periode: tahun + bulan, rentang tanggal, atau semua ---------- */
+function pilihPeriode(sebelum, { tanggal = true, semua = false, mode = 'bulan', ubah }) {
+  const kini = new Date().toLocaleDateString('sv-SE').slice(0, 7), th = Number(kini.slice(0, 4));
+  const el = document.createElement('span');
+  el.className = 'pp';
+  el.innerHTML = (tanggal || semua ? '<select class="ppMode" aria-label="Jenis periode"><option value="bulan">Per bulan</option>' + (tanggal ? '<option value="tanggal">Pilih tanggal</option>' : '') + (semua ? '<option value="semua">Semua</option>' : '') + '</select>' : '') +
+    '<span class="ppB"><select class="ppBln" aria-label="Bulan">' + NAMA_BLN.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}">${n}</option>`).join('') + '</select>' +
+    '<select class="ppTh" aria-label="Tahun">' + Array.from({ length: 7 }, (_, i) => th + 1 - i).map(t => `<option>${t}</option>`).join('') + '</select></span>' +
+    '<span class="ppT">Dari <input type="date" class="ppDari" aria-label="Dari tanggal"> sampai <input type="date" class="ppSampai" aria-label="Sampai tanggal"></span>';
+  sebelum.before(el);
+  const q = k => el.querySelector(k);
+  const p = {
+    el, mode, bln: kini, dari: '', sampai: '',
+    atur(m) { p.mode = m; if (q('.ppMode')) q('.ppMode').value = m; q('.ppB').hidden = m !== 'bulan'; q('.ppT').hidden = m !== 'tanggal'; },
+    set(b) {
+      p.bln = b;
+      if (![...q('.ppTh').options].some(o => o.value === b.slice(0, 4))) q('.ppTh').add(new Option(b.slice(0, 4)));
+      q('.ppTh').value = b.slice(0, 4); q('.ppBln').value = b.slice(5, 7);
+    },
+    cocok: t => p.mode === 'semua' ? true : p.mode === 'bulan' ? t.startsWith(p.bln) : (!p.dari || t >= p.dari) && (!p.sampai || t <= p.sampai),
+    judul: () => p.mode === 'semua' ? 'Semua Periode' : p.mode === 'bulan' ? NAMA_BLN[p.bln.slice(5) - 1] + ' ' + p.bln.slice(0, 4)
+      : (p.dari ? p.dari.split('-').reverse().join('-') : 'awal') + ' sd ' + (p.sampai ? p.sampai.split('-').reverse().join('-') : 'akhir')
+  };
+  el.onchange = e => {
+    e.stopPropagation();
+    if (e.target.classList.contains('ppMode')) {
+      // Rentang tanggal mulai dari bulan yang sedang dipilih
+      if (e.target.value === 'tanggal' && !p.dari) {
+        q('.ppDari').value = p.dari = p.bln + '-01';
+        q('.ppSampai').value = p.sampai = p.bln + '-' + new Date(p.bln.slice(0, 4), p.bln.slice(5), 0).getDate();
+      }
+      p.atur(e.target.value);
+    }
+    p.bln = q('.ppTh').value + '-' + q('.ppBln').value;
+    p.dari = q('.ppDari').value; p.sampai = q('.ppSampai').value;
+    ubah(p);
+  };
+  p.set(kini); p.atur(mode);
+  return p;
+}
+async function unduhData(tombol, format, nama, rekap, rinci, judulRincian) {
+  const label = tombol.innerHTML;
+  tombol.disabled = true; tombol.innerHTML = '<span class="putar"></span>Memproses...';
+  try {
+    const r = await api('laporan.unduh', { Format: format, Judul: nama.toUpperCase(), Nama: nama, Rekap: rekap, Rinci: rinci, Judul2: judulRincian });
+    const biner = atob(r.isi), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(biner, c => c.charCodeAt(0))], { type: 'application/octet-stream' }));
+    a.download = r.nama; document.body.append(a); a.click(); a.remove();
+    pesan('Diunduh: ' + r.nama);
+  } finally { tombol.disabled = false; tombol.innerHTML = label; }
+}
+function tombolUnduh(wadah, data) {
+  ['xlsx', 'pdf'].forEach(format => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'utama unduhData'; b.dataset.format = format; b.textContent = format === 'xlsx' ? '⬇ Excel' : '⬇ PDF';
+    b.onclick = () => { const d = data(); if (d.rinci.length < 2) return pesan('Tidak ada data di periode ini'); unduhData(b, format, d.nama, d.rekap, d.rinci, d.judul); };
+    wadah.append(b);
+  });
+}
+const tglID = t => t ? String(t).split('-').reverse().join('/') : '';
+const dataInvoice = () => {
+  const P = PP.inv, d = invoice.filter(x => x.Status !== 'Batal' && P.cocok(x.Tanggal)).sort(urutNomor);
+  const jml = k => rp(total(d, x => x[k]));
+  const rinci = [['No', 'No. Invoice', 'Tanggal', 'Customer', 'Kode pajak', 'Nilai jasa', 'PPN', 'PPh 23', 'Total tagihan', 'Jatuh tempo', 'Status', 'Admin']]
+    .concat(d.map((x, i) => [i + 1, x.NoInvoice, tglID(x.Tanggal), x.Nama, x.KodePajak, rp(x.NilaiJasa), rp(x.PPN || 0), rp(x.PPh23), rp(x.TotalTagihan), tglID(x.JatuhTempo), x.Status, x.PIC || x.DibuatOleh]));
+  if (d.length) rinci.push(['TOTAL', '', '', '', '', jml('NilaiJasa'), jml('PPN'), jml('PPh23'), jml('TotalTagihan'), '', '', '']);
+  return { nama: 'Daftar Invoice ' + P.judul(), judul: 'B. RINCIAN INVOICE', rinci,
+    rekap: [['Jumlah invoice', 'Nilai jasa', 'PPN', 'PPh 23', 'Total tagihan'], [d.length, jml('NilaiJasa'), jml('PPN'), jml('PPh23'), jml('TotalTagihan')]] };
+};
+const dataBupot = () => {
+  const d = daftarBupot().sort(urutNomor), sudah = d.filter(x => x.NoBupot), belum = d.filter(x => !x.NoBupot);
+  const npwp = x => (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '';
+  const rinci = [['No', 'No. Invoice', 'Tanggal invoice', 'Customer', 'NPWP', 'Nilai jasa', 'PPh 23', 'No. bukti potong', 'Tanggal bukti potong']]
+    .concat(d.map((x, i) => [i + 1, x.NoInvoice, tglID(x.Tanggal), x.Nama, npwp(x), rp(x.NilaiJasa), rp(x.PPh23), x.NoBupot || 'Belum diterima', tglID(x.TglBupot)]));
+  if (d.length) rinci.push(['TOTAL', '', '', '', '', rp(total(d, x => x.NilaiJasa)), rp(total(d, x => x.PPh23)), '', '']);
+  return { nama: 'Bukti Potong PPh 23 ' + PP.bupot.judul(), judul: 'B. RINCIAN BUKTI POTONG', rinci,
+    rekap: [['Status', 'Jumlah invoice', 'PPh 23'], ['Sudah diterima', sudah.length, rp(total(sudah, x => x.PPh23))], ['Belum diterima', belum.length, rp(total(belum, x => x.PPh23))], ['TOTAL', d.length, rp(total(d, x => x.PPh23))]] };
+};
+const dataManual = () => {
+  const P = PP.manual, d = manual.filter(x => P.cocok(x.Tanggal)).sort((a, b) => a.Tanggal.localeCompare(b.Tanggal) || parseInt(a.Nomor, 10) - parseInt(b.Nomor, 10));
+  const jenis = x => (MANUAL[x.Jenis] || {}).nama || x.Jenis;
+  const rinci = [['No', 'Nomor', 'Tanggal', 'Jenis', 'Total']].concat(d.map((x, i) => [i + 1, x.Nomor, tglID(x.Tanggal), jenis(x), rp(x.Total)]));
+  if (d.length) rinci.push(['TOTAL', '', '', '', rp(total(d, x => x.Total))]);
+  const grup = [...new Set(d.map(jenis))].map(j => { const a = d.filter(x => jenis(x) === j); return [j, a.length, rp(total(a, x => x.Total))]; });
+  return { nama: 'Invoice Manual ' + P.judul(), judul: 'B. RINCIAN INVOICE MANUAL', rinci,
+    rekap: [['Jenis', 'Jumlah', 'Total']].concat(grup, [['TOTAL', d.length, rp(total(d, x => x.Total))]]) };
+};
+// Kotak bulan lama disembunyikan; nilainya tetap dipakai bagian lain
+const gantiKotak = (id, opsiPeriode) => { const lama = $(id).closest('label'); lama.style.display = 'none'; return pilihPeriode(lama, opsiPeriode); };
+PP.inv = gantiKotak('#bulanInv', { semua: true, ubah: p => { if (p.mode !== 'tanggal') bulanPilih = p.mode === 'semua' ? 'semua' : p.bln; saring = {}; tampilDariAwal(); } });
+tombolUnduh(PP.inv.el.parentElement, dataInvoice);
+PP.manual = gantiKotak('#mBulan', { semua: true, ubah: p => { if (p.mode === 'bulan') $('#mBulan').value = p.bln; $('#tManual').dataset.awal = '1'; tampilM(); } });
+tombolUnduh(PP.manual.el.parentElement, dataManual);
+PP.ppn = gantiKotak('#pBulan', { ubah: p => { if (p.mode === 'bulan') $('#pBulan').value = p.bln; tampilPPN(); } });
+PP.fp = gantiKotak('#fpBulan', { tanggal: false, ubah: p => { $('#fpBulan').value = p.bln; fpTidakDicentang.clear(); tampilFP(); } });
+{
+  const bar = document.createElement('div'), jarak = document.createElement('span');
+  bar.className = 'alat panel'; bar.append(jarak); $('#bupot').prepend(bar);
+  PP.bupot = pilihPeriode(jarak, { semua: true, mode: 'semua', ubah: () => { $('#tBupot').dataset.awal = '1'; tampilBupot(); } });
+  tombolUnduh(bar, dataBupot);
+}
