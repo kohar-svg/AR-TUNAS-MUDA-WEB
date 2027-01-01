@@ -234,7 +234,7 @@ $('#cariAtas').onkeydown = e => {
 /* Customer: [kolom, label, pilihan] */
 const F = [['Nama','Nama'],['NPWP','NPWP'],['Alamat','Alamat'],['PIC','PIC'],['Email','Email'],['NoWA','No. WA'],
   ['TOP','TOP (hari)',['1','7','14','30']],['KodePajak','Kode pajak',['08','04','05']],['PotongPPh23','Potong PPh 23',['YA','TIDAK']],
-  ['KodeInvoice','Kode invoice',['H','Y','E','V','P','G']],['TemplateID','Template',Array.from({length:51},(_,i)=>'T'+(i+1))],
+  ['KodeInvoice','Kode invoice',['H','Y','E','V','P','G']],['TemplateID','Template',Array.from({length:52},(_,i)=>'T'+(i+1))],
   ['OptOut','Tolak WA massal',['TIDAK','YA']],['Aktif','Aktif',['YA','TIDAK']],['NamaBank','Nama Bank'],['NoRek','No. Rek'],['Keterangan','Keterangan invoice (kosong = bawaan template)']];
 
 const isiCombo = { PIC: 1, NamaBank: 1, NoRek: 1 };
@@ -522,11 +522,21 @@ function rincianYamaha(teks) {
   const tarif = rincianRate(teks);
   return tarif.length ? tarif : rincianLain(teks, 'T38');
 }
-const rincian = teks => /^T(38|39|40|48)$/.test(templat()) ? rincianYamaha(teks) : /^T(49|5[01])$/.test(templat()) ? rincianKirim(teks) : /^T(2[5-9]|3[56])$/.test(templat()) ? rincianKhusus(teks, templat()) : /^T(19|2[0-4])$/.test(templat()) ? rincianKategori(teks) : /^T1[013-8]$/.test(templat()) ? rincianDealer(teks, templat()) : templat() === 'T1' ? rincianT1(teks) : rincianLain(teks, templat());
+// T52: tiap baris berisi area, jumlah unit, dan jumlah rupiah; baris judul dan total dilewati
+function rincianT52(teks) {
+  return pecah(teks).map(baris => {
+    const b = baris.map(x => x.trim()).filter(Boolean);
+    const i = b.findIndex(x => /[A-Za-z]{2}/.test(x) && !/^Rp/i.test(x));
+    if (i < 0 || /total|terbilang|sebanyak|^area$|^sj /i.test(b[i])) return null;
+    const angkaNya = b.slice(i + 1).filter(x => /^(Rp)?\.?\s*\d[\d.,]*(,-)?$/i.test(x)).map(x => angka(x.replace(/[.,](00|-)$/, '')));
+    return angkaNya.length < 2 ? null : ['', '', '', String(angkaNya[0]), String(angkaNya[angkaNya.length - 1]), b[i], ''];
+  }).filter(Boolean);
+}
+const rincian = teks => templat() === 'T52' ? rincianT52(teks) : /^T(38|39|40|48)$/.test(templat()) ? rincianYamaha(teks) : /^T(49|5[01])$/.test(templat()) ? rincianKirim(teks) : /^T(2[5-9]|3[56])$/.test(templat()) ? rincianKhusus(teks, templat()) : /^T(19|2[0-4])$/.test(templat()) ? rincianKategori(teks) : /^T1[013-8]$/.test(templat()) ? rincianDealer(teks, templat()) : templat() === 'T1' ? rincianT1(teks) : rincianLain(teks, templat());
 $('#fInv').CustomerID.onchange = () => {
   const t = templat();
   if (cara() === 'ketik') gambarGrid([]); else { jenisGrid = ''; $('#grid').innerHTML = ''; $('#potong').value = ''; $('#fInv').teks.required = true; }
-  $('#petunjuk').textContent = /^T4[45]$/.test(t) ? t + ': blok tabel di Excel (NO., NO.POLISI, JUMLAH TRUK, JUMLAH), salin, lalu tempel di sini.' : t === 'T1' ? 'T1: tempel 7 kolom: Tanggal SJ, Nomor SJ, Nomor Polisi, Unit, Harga, Kota, Kap.'
+  $('#petunjuk').textContent = t === 'T52' ? 'T52: blok tabel di Excel (NO, AREA, UNIT, JUMLAH), salin, lalu tempel di sini.' : /^T4[45]$/.test(t) ? t + ': blok tabel di Excel (NO., NO.POLISI, JUMLAH TRUK, JUMLAH), salin, lalu tempel di sini.' : t === 'T1' ? 'T1: tempel 7 kolom: Tanggal SJ, Nomor SJ, Nomor Polisi, Unit, Harga, Kota, Kap.'
     : t + ': blok seluruh tabel rincian di Excel (dari kolom No. sampai Ket.), salin, lalu tempel di sini.';
   isiBank();
   isiPilihHarga();
@@ -549,6 +559,10 @@ function tulisPeriode(t) {
 // Contoh keterangan yang akan tercetak; aturan resminya ada di server (keterangan_)
 function lihatKet() {
   const f = $('#fInv'), c = customer.find(x => x.CustomerID === f.CustomerID.value);
+  if (c && c.TemplateID === 'T52') {
+    $('#infoKet').textContent = f.Keterangan.value ? 'Keterangan di invoice: ' + f.Keterangan.value + ' SEBANYAK ' + total(barisAktif(), x => x[3]) + ' UNIT' : 'Pilih periode keterangan dulu.';
+    return;
+  }
   let teks = f.Keterangan.value.trim() || (c && (c.Keterangan || c.KetBawaan)) || '';
   const sewaTruk = { T44: 'BIAYA SEWA WJ DARI FACTORY WJ - DC KARAWANG', T45: 'BIAYA SEWA KURAIRE DARI YIMM KE PONDOK UNGU' };
   if (!teks && c && sewaTruk[c.TemplateID]) teks = sewaTruk[c.TemplateID] + ' SEBANYAK ' + barisAktif().reduce((t, x) => t + +x[3], 0) + ' TRUK';
@@ -562,6 +576,7 @@ function lihatKet() {
   $('#infoKet').textContent = 'Keterangan di invoice: ' + teks;
 }
 function hitung() {
+  isiPeriode52();
   if (!$('#fInv').CustomerID.value) { $('#cekHarga').textContent = ''; $('#hitung').textContent = 'Pilih customer dulu, baru angkanya dihitung.'; return; }
   lihatKet();
   const r = barisAktif();
@@ -571,7 +586,7 @@ function hitung() {
 function isiPilihCustomer() {
   if (ubahId) return;
   const sel = $('#fInv').CustomerID, lama = sel.value;
-  sel.innerHTML = '<option value="">Pilih customer</option>' + customer.filter(c => c.Aktif === 'YA' && /^T([1-9]|1[013-9]|2\d|3\d|40|4[4-9]|5[01])$/.test(c.TemplateID))
+  sel.innerHTML = '<option value="">Pilih customer</option>' + customer.filter(c => c.Aktif === 'YA' && /^T([1-9]|1[013-9]|2\d|3\d|40|4[4-9]|5[012])$/.test(c.TemplateID))
     .sort((a, b) => a.Nama.localeCompare(b.Nama)).map(c => `<option value="${esc(c.CustomerID)}">${esc(c.Nama)}</option>`).join('');
   sel.value = lama;
 }
@@ -713,6 +728,7 @@ onKirim('#fInv', async (d, f) => {
     isi.Urut = '';
     if (tinggal.length || isi.teks.trim()) d.Sisa = { isi, Baris: tinggal.length + pecah(isi.teks).length };
   }
+  if (templat() === 'T52' && !$('#periode52').value) return pesan('Pilih dulu keterangan periode 0, 1, atau 2');
   d.rinci = barisAktif(); delete d.teks; delete d.cara;
   if (ubahId) d.InvoiceID = ubahId;
   else if (drafId) { d.DrafID = drafId; d.Versi = drafVersi; }
@@ -739,6 +755,7 @@ const KOL = {
   lift: [['No. Polisi',2],['BSTK',1],['Tanggal',0,null,'d'],['Nama Dealer',5,0],['Kota',5,1],['Unit',3,null,'q'],['Harga',6,0,'p'],['Jumlah',6,1,'n'],['Subsidi Lift',6,2,'n'],['Total',4,null,'j']],
   kategori: [['No. Polisi',2],['No. SL',1],['Tanggal',0,null,'d'],['Tujuan',5,0],['Kategori',5,2],['Qty',3,null,'q'],['Tarif',6,null,'p'],['Amount',4,null,'j']],
   kategoriKota: [['No. Polisi',2],['No. SJ',1],['Tanggal',0,null,'d'],['Tujuan',5,0],['Kota',5,1],['Kategori',5,2],['Qty',3,null,'q'],['Tarif',6,null,'p'],['Amount',4,null,'j']],
+  T52: [['Area',5],['Unit',3,null,'q'],['Jumlah (Rp)',4,null,'n']],
   truk: [['No. Polisi',2],['Jumlah Truk',3,null,'q'],['Jumlah (Rp)',4,null,'n']],
   T25: [['Periode',0],['No. Polisi',2],['Tarif / Truk',6,null,'p'],['Jumlah Truk',3,null,'q'],['Total',4,null,'j'],['Biaya tambahan (No. Polisi kosong)',5]],
   T26: [['Tanggal',0,null,'d'],['Kota',5,0],['Nama Dealer',5,1],['No. Surat Jalan',1],['No. Polisi',2],['Unit',3,null,'q'],['Jumlah',4,null,'n']],
@@ -750,6 +767,7 @@ const KOL = {
 };
 function jenisDari(t, rows) {
   if (/^T(38|39|40|48)$/.test(t)) return (rows.length ? Number(rows[0][6]) : /^T4[08]$/.test(t)) ? 'rate' : 'borong';
+  if (t === 'T52') return 'T52';
   if (t === 'T44' || t === 'T45') return 'truk';
   if (t === 'T1' || t === 'T25' || t === 'T26' || t === 'T27') return t;
   if (/^T(28|29|35|36)$/.test(t)) return 'sewa';
@@ -790,7 +808,7 @@ function barisHtml(isi) {
       : `value="${esc(v)}"` + ('qpjn'.includes(k[3] || '-') ? ' class="angka" inputmode="numeric"' : '')
         + (k[3] === 't' ? ' list="dlJam" autocomplete="off" inputmode="numeric" placeholder="jam"' : '') + (k[3] === 'k' ? ' readonly tabindex="-1"' : '')
         + (jenisGrid === 'sewa' && n === 3 ? ' list="dlTujuan" autocomplete="off" style="min-width:320px"' : '') + (jenisGrid === 'sewa' && k[3] === 'w' ? ' placeholder="tgl" style="min-width:110px"' : '');
-    const combo = jenisGrid === 'sewa' ? '' : /^(Ket\.|Keterangan|Kategori|Tipe)$/.test(k[0]) ? 'dlKat' : /^(Tujuan|Kota)$/.test(k[0]) ? 'dlKota' : '';
+    const combo = jenisGrid === 'sewa' ? '' : /^(Ket\.|Keterangan|Kategori|Tipe)$/.test(k[0]) ? 'dlKat' : /^(Tujuan|Kota)$/.test(k[0]) ? 'dlKota' : k[0] === 'Area' ? 'dlArea' : '';
     return `<td><input data-n="${n}" aria-label="${esc(k[0])}" ${atribut}${combo ? ` list="${combo}" autocomplete="off"` : ''}>`;
   }).join('') + '<td><button type="button" data-buang title="Hapus baris">✕</button></tr>';
 }
@@ -2316,16 +2334,42 @@ async function ambilOtomatis(aksi, data, el) {
 $('#muatUlang').onclick = async e => {
   const tombol = e.currentTarget, halaman = [...document.querySelectorAll('main section')].find(s => !s.hidden);
   const tambahan = { inv: [muatNomor, muatDraf], manual: [muatM, nomorInfoM], user: [muatUser], revisi: [muatRevisi], wa: [muatWA], ppn: [muatRekonPPN], fp: [muatFP] };
-  tombol.disabled = true;
+  const asli = tombol.dataset.asli || (tombol.dataset.asli = tombol.innerHTML);
+  tombol.disabled = true; tombol.innerHTML = '<span class="putar"></span>Memuat ulang...'; tandaSibuk(1);
   try {
     await Promise.all([muatAwal(), ...((halaman && tambahan[halaman.id]) || []).map(f => f())]);
     pesan('Data sudah diperbarui');
-  } catch (_) {} finally { tombol.disabled = false; }
+    tombol.innerHTML = '✔ Selesai';
+    setTimeout(() => { if (!tombol.disabled) tombol.innerHTML = asli; }, 2000);
+  } catch (_) { tombol.innerHTML = asli; } finally { tombol.disabled = false; tandaSibuk(-1); }
 };
 $('#keluar').addEventListener('click', () => { $('#fNomor').Dari.value = $('#fMNomor').Dari.value = ''; });
 
 /* ---------- Combo Keterangan dan Kota dari Daftar Harga customer ---------- */
-['dlKat', 'dlKota'].forEach(id => { const el = document.createElement('datalist'); el.id = id; document.body.append(el); });
+['dlKat', 'dlKota', 'dlArea'].forEach(id => { const el = document.createElement('datalist'); el.id = id; document.body.append(el); });
+$('#dlArea').innerHTML = opsi(['W/H SEMARANG', 'W/H BALI', 'DDS JAKARTA', 'DDS JABAR', 'DDS SEMARANG']);
+
+/* ---------- T52: keterangan dipilih dari periode 0, 1, atau 2 ---------- */
+const ket52 = (periode, bulan) => `BIAYA ANGKUT YIMM - WH - DEALER PERIODE ${periode} BULAN ${bulan}`;
+function isiPeriode52() {
+  const f = $('#fInv'), t52 = templat() === 'T52', sel = $('#periode52');
+  $('#kotakPeriode52').style.display = t52 ? '' : 'none';
+  f.Keterangan.closest('label').style.display = t52 ? 'none' : '';
+  const ada = /^BIAYA ANGKUT YIMM - WH - DEALER PERIODE ([012]) /.exec(f.Keterangan.value);
+  if (!t52) { if (ada && f.CustomerID.value) f.Keterangan.value = ''; return; }
+  const bulan = NAMA_BLN[(f.Tanggal.value || new Date().toLocaleDateString('sv-SE')).slice(5, 7) - 1].toUpperCase();
+  const unit = total(barisAktif(), x => x[3]);
+  // Bulan mengikuti tanggal invoice, periode yang sudah dipilih dipertahankan
+  if (ada) f.Keterangan.value = ket52(ada[1], bulan);
+  sel.innerHTML = '<option value="">— pilih periode —</option>' + [0, 1, 2].map(i => `<option value="${i}">${ket52(i, bulan)} SEBANYAK ${unit} UNIT</option>`).join('');
+  sel.value = ada ? ada[1] : '';
+}
+$('#periode52').onchange = e => {
+  const f = $('#fInv'), bulan = NAMA_BLN[(f.Tanggal.value || new Date().toLocaleDateString('sv-SE')).slice(5, 7) - 1].toUpperCase();
+  f.Keterangan.value = e.target.value === '' ? '' : ket52(e.target.value, bulan);
+  hitung();
+};
+$('#fInv').Tanggal.addEventListener('change', () => hitung());
 $('#grid').addEventListener('focusin', () => {
   $('#dlKat').innerHTML = opsi(daftarKat().map(h => h.Catatan));
   $('#dlKota').innerHTML = opsi(hargaCust().filter(h => !lembur(h)).map(h => String(h.Rute || '').split(/\s*-\s*/).pop()));
