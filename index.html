@@ -48,7 +48,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v45</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v46</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -124,6 +124,7 @@
             <label>Nomor urut (kosong = otomatis)<input name="Urut" type="number" min="1"></label>
             <label style="grid-column:span 2">Rekening (otomatis dari data customer)<input id="infoBank" readonly tabindex="-1" placeholder="Pilih customer dulu"></label>
             <label style="grid-column:span 2">Keterangan (kosong = otomatis dari data customer)<input name="Keterangan" autocomplete="off"></label>
+            <label id="kotakBulan52" style="display:none">Bulan SJ (tampil di bawah kolom AREA)<select id="bulan52"></select></label>
             <label id="kotakPeriode52" style="grid-column:1/-1;display:none">Keterangan: pilih periode<select id="periode52" style="width:100%"></select></label>
           </div>
           <p id="petunjuk">Pilih customer dulu.</p>
@@ -206,7 +207,7 @@
             <b id="mHitung"></b>
           </div>
           <div class="alat" style="margin-top:8px">
-            <button class="utama">Simpan</button>
+            <button class="utama">👁 Pratinjau &amp; Simpan</button>
             <button type="button" id="mBaru">Kosongkan form</button>
           </div>
         </form>
