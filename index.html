@@ -23,6 +23,7 @@
 @keyframes denyut{50%{transform:scale(.86)}}
 @keyframes titik{0%,60%,100%{opacity:.25}30%{opacity:1}}
 .tab button.aktif,#imporBuka.aktif{background:#1463f3;border-color:#1463f3;color:#fff}
+#inv.pdf #fInv{display:none}
 #inv.langsung #judulDraf,#inv.langsung #simpanDraf{display:none}
 #pratinjau{position:fixed;inset:0;z-index:90;background:rgba(11,31,77,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 #pratinjau>div{display:flex;flex-direction:column;width:min(860px,100%);height:100%;background:#fff;border-radius:14px;overflow:hidden}
@@ -49,7 +50,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v49</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v51</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -112,7 +113,20 @@
           <p id="hasilNomor" style="font-weight:600"></p>
           <div class="gulir" style="max-height:220px;overflow:auto"><table id="tNomor"></table></div>
         </div>
-        <div class="panel alat tab" id="tabInv" style="align-items:center"><b>3. Buat invoice baru:</b><button type="button" data-tab="langsung" class="aktif">🧾 Buat langsung</button><button type="button" data-tab="draf">📝 Draf invoice (<span id="jmlDraf">0</span>)</button></div>
+        <div class="panel alat tab" id="tabInv" style="align-items:center"><b>3. Buat invoice baru:</b><button type="button" data-tab="langsung" class="aktif">🧾 Buat langsung</button><button type="button" data-tab="draf">📝 Draf invoice (<span id="jmlDraf">0</span>)</button><button type="button" data-tab="pdf">📄 Upload PDF</button></div>
+        <div class="panel" id="panelPdf" hidden>
+          <p>Upload PDF surat jalan AHM (Pas Pengeluaran Barang). Sistem membacanya, lalu dibuatkan draf.</p>
+          <div class="alat" style="align-items:end;margin:10px 0">
+            <label>Customer<select id="pdfCust" style="min-width:260px"></select></label>
+            <label>Berkas PDF<input type="file" id="pdfBerkas" accept="application/pdf,.pdf"></label>
+            <button type="button" class="utama" id="pdfBaca">🔍 Baca PDF</button>
+          </div>
+          <div id="pdfHasil"></div>
+          <details style="margin-top:12px"><summary>Daftar Type motor (3 huruf awal kolom Type)</summary>
+            <form id="fTipe" class="alat" style="align-items:end;margin:8px 0"><label>Kode Type<input name="Kode" maxlength="3" required placeholder="M1K" style="width:90px"></label><label>Keterangan<input name="Keterangan" required placeholder="SPORT"></label><button class="utama">Simpan type</button></form>
+            <div class="gulir"><table id="tTipe"></table></div>
+          </details>
+        </div>
         <div class="panel" id="panelDraf" hidden><p>Berkas yang masih dicicil, belum jadi invoice. Buka draf di bawah, atau isi form untuk membuat draf baru.</p>
           <div class="alat" style="margin:10px 0"><input id="cariDraf" type="search" list="dlDraf" placeholder="Pilih / ketik customer, nama draf, PIC" autocomplete="off" style="width:340px"><datalist id="dlDraf"></datalist></div>
           <div class="gulir"><table id="tDraf"></table></div>
