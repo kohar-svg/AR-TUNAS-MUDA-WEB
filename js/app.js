@@ -560,7 +560,7 @@ function tulisPeriode(t) {
 function lihatKet() {
   const f = $('#fInv'), c = customer.find(x => x.CustomerID === f.CustomerID.value);
   if (c && c.TemplateID === 'T52') {
-    $('#infoKet').textContent = (f.Keterangan.value ? 'Keterangan di invoice: ' + f.Keterangan.value + ' SEBANYAK ' + total(barisAktif(), x => x[3]) + ' UNIT' : 'Pilih periode keterangan dulu.') + ' · Di bawah kolom AREA: ' + sj52();
+    $('#infoKet').textContent = (f.Keterangan.value ? 'Keterangan di invoice: ' + f.Keterangan.value + ' SEBANYAK ' + total(barisAktif(), x => x[3]) + ' UNIT' : 'Pilih keterangan dulu.') + ' · Di bawah kolom AREA: ' + sj52();
     return;
   }
   let teks = f.Keterangan.value.trim() || (c && (c.Keterangan || c.KetBawaan)) || '';
@@ -2422,7 +2422,7 @@ function isiPeriode52() {
   if (!bln.options.length) bln.innerHTML = NAMA_BLN.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
   bln.value = bulan52();
   const unit = total(barisAktif(), x => x[3]);
-  sel.innerHTML = '<option value="">— pilih periode —</option>' + [0, 1, 2].map(i => `<option value="${i}">${ket52(i, teksBulan52())} SEBANYAK ${unit} UNIT</option>`).join('');
+  sel.innerHTML = '<option value="">— pilih keterangan —</option>' + [0, 1, 2].map(i => `<option value="${i}">${ket52(i, teksBulan52())} SEBANYAK ${unit} UNIT</option>`).join('');
   sel.value = ada ? ada[1] : '';
   const judul = [...$('#grid').querySelectorAll('th')].find(x => /^Area/i.test(x.textContent));
   if (judul) judul.innerHTML = 'Area<br><small>' + sj52() + '</small>';
