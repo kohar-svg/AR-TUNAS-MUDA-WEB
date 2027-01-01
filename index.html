@@ -22,6 +22,12 @@
 @keyframes putar{to{transform:rotate(360deg)}}
 @keyframes denyut{50%{transform:scale(.86)}}
 @keyframes titik{0%,60%,100%{opacity:.25}30%{opacity:1}}
+.tab button.aktif,#imporBuka.aktif{background:#1463f3;border-color:#1463f3;color:#fff}
+#inv.langsung #judulDraf,#inv.langsung #simpanDraf{display:none}
+#pratinjau{position:fixed;inset:0;z-index:90;background:rgba(11,31,77,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+#pratinjau>div{display:flex;flex-direction:column;width:min(860px,100%);height:100%;background:#fff;border-radius:14px;overflow:hidden}
+#pratinjau .prKepala{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #dbe3f0}
+#prIsi{flex:1;border:0;width:100%}
 </style>
 </head>
 <body>
@@ -42,7 +48,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v44</small></h1></div>
+    <div class="logoNav"><img id="logoNav" alt=""><h1>AR Tunas Muda <small>v45</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -77,23 +83,22 @@
       <section id="dash" style="display:grid;gap:12px"><div class="kartu" id="kartu"></div><div class="papan" id="papan"></div></section>
 
       <section id="cust" hidden>
-        <div class="alat panel"><input id="cari" type="search" list="dlCari" placeholder="Pilih / ketik nama, PIC, template, bank" autocomplete="off" style="width:340px"><datalist id="dlCari"></datalist><button class="utama" id="baru">Tambah customer</button></div>
+        <div class="alat panel"><input id="cari" type="search" list="dlCari" placeholder="Pilih / ketik nama, PIC, template, bank" autocomplete="off" style="width:340px"><datalist id="dlCari"></datalist><button type="button" class="utama" id="baru">✍ Input sendiri</button><button type="button" id="imporBuka">📥 Import dari Excel</button></div>
         <form class="panel form" id="fCust" hidden></form>
-        <details class="panel"><summary>Impor dari Excel</summary>
+        <div class="panel" id="kotakImpor" hidden>
           <form id="fImpor">
             <p>Salin kolom Nama sampai Keterangan (14 kolom), lalu tempel di sini.</p>
             <textarea name="teks" rows="6" style="width:100%" required></textarea>
             <button class="utama">Impor customer</button>
             <p id="hasil" style="white-space:pre-line"></p>
           </form>
-        </details>
+        </div>
         <div class="panel gulir"><table id="tCust"></table></div>
       </section>
-
-      <section id="inv" hidden>
-        <div class="panel alat" style="align-items:center"><b>Buat untuk bulan:</b><span class="alat" id="periodeInv"></span></div>
+      <section id="inv" class="langsung" hidden>
+        <div class="panel alat" style="align-items:center"><b>1. Buat untuk bulan:</b><span class="alat" id="periodeInv"></span></div>
         <div class="panel" style="display:grid;gap:8px">
-          <h3>Ambil nomor invoice</h3>
+          <h3>2. Ambil nomor invoice</h3>
           <p id="catatanNomor">Memuat nomor...</p>
           <form id="fNomor" class="alat" style="align-items:end">
             <label>Mulai nomor<input name="Dari" type="number" min="1" style="width:110px"></label>
@@ -105,11 +110,11 @@
           <p id="hasilNomor" style="font-weight:600"></p>
           <div class="gulir" style="max-height:220px;overflow:auto"><table id="tNomor"></table></div>
         </div>
-        <details class="panel" id="panelDraf">
-          <summary><b>📝 Draf invoice (<span id="jmlDraf">0</span>)</b> — berkas yang masih dicicil, belum jadi invoice</summary>
+        <div class="panel alat tab" id="tabInv" style="align-items:center"><b>3. Buat invoice baru:</b><button type="button" data-tab="langsung" class="aktif">🧾 Buat langsung</button><button type="button" data-tab="draf">📝 Draf invoice (<span id="jmlDraf">0</span>)</button></div>
+        <div class="panel" id="panelDraf" hidden><p>Berkas yang masih dicicil, belum jadi invoice. Buka draf di bawah, atau isi form untuk membuat draf baru.</p>
           <div class="alat" style="margin:10px 0"><input id="cariDraf" type="search" list="dlDraf" placeholder="Pilih / ketik customer, nama draf, PIC" autocomplete="off" style="width:340px"><datalist id="dlDraf"></datalist></div>
           <div class="gulir"><table id="tDraf"></table></div>
-        </details>
+        </div>
         <form class="panel" id="fInv">
           <h3 id="judulInv">Buat invoice baru</h3>
           <div class="form">
@@ -154,7 +159,7 @@
           <p id="cekHarga" style="color:#c2410c"></p>
           <p id="infoKet"></p>
           <div class="alat" style="align-items:center">
-            <button class="utama" id="simpanInv">Simpan invoice</button>
+            <b>4. Simpan:</b> <button class="utama" id="simpanInv">👁 Pratinjau &amp; Simpan</button>
             <input id="judulDraf" placeholder="Nama draf (boleh kosong)" maxlength="100" autocomplete="off">
             <button type="button" id="simpanDraf">📝 Simpan draf</button>
             <button type="button" id="kosongkan">Kosongkan form</button>
@@ -222,7 +227,7 @@
         </form>
         <div class="panel gulir"><table id="tTerima"></table></div>
       </section>
-      <section id="bupot" hidden><div class="panel gulir"><table id="tBupot"></table></div></section>
+      <section id="bupot" hidden><div class="panel alat tab" id="tabBupot"><button type="button" data-tab="invoice" class="aktif">🧾 Per periode invoice</button><button type="button" data-tab="bayar">💰 Per tanggal pembayaran</button></div><div class="panel gulir"><table id="tBupot"></table></div></section>
       <section id="jadwal" hidden>
         <div class="panel" style="display:grid;gap:10px">
           <h3>Atur jadwal penerimaan</h3>
@@ -368,6 +373,7 @@
   </form>
 </dialog>
 <div id="pesan" hidden role="status"></div>
+<div id="pratinjau" hidden role="dialog" aria-label="Pratinjau invoice"><div><div class="prKepala"><b>Pratinjau invoice — belum disimpan</b><span><button type="button" id="prBatal">✎ Perbaiki</button> <button type="button" class="utama" id="prSimpan">✔ Simpan invoice</button></span></div><iframe id="prIsi" title="Isi pratinjau" sandbox=""></iframe></div></div>
 <div id="memuat" hidden role="status"><div><span class="cincin"><img alt=""></span><b>Memproses<i>.</i><i>.</i><i>.</i></b></div></div>
 
 <script src="js/config.js"></script>
