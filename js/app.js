@@ -312,14 +312,34 @@ function luruskan(b) {
   return i < 0 ? b : [b[i - 2], b[i - 1], ...b.slice(i, i + 5)];
 }
 const kunciPol = x => String(x || '').replace(/\s/g, '').toUpperCase();
+// Baris tanpa nomor polisi: diluruskan dengan patokan Nomor SJ, agar kolom "No" dari Excel tidak menggeser data
+const NOSJ = /^\s*[A-Z0-9.-]+(\/[A-Z0-9.-]+){2,}\s*$/i;
+function luruskanT1(b) {
+  if (b.some(x => NOPOL.test(x))) return luruskan(b);
+  const i = b.findIndex(x => NOSJ.test(x) && !TGL.test(x));
+  return i < 0 ? b : [b[i - 1], ...b.slice(i, i + 6)];
+}
+// Biaya tambahan di Excel: tanpa unit dan Nomor SJ, hanya keterangan (atau nomor polisi) dan harga
+function tambahanT1(b) {
+  const isi = b.map(x => x.trim()).filter(Boolean);
+  if (isi.some(x => NOSJ.test(x) || /total|jumlah|ppn|pph|dpp/i.test(x))) return null;
+  const i = isi.findIndex(x => NOPOL.test(x) || /tambah|additional|lembur|over ?time|inap|tol\b|kuli|bongkar|parkir|claim|biaya/i.test(x));
+  const harga = i < 0 ? 0 : isi.slice(i + 1).map(x => /^(Rp)?\s*\d[\d.,]*$/i.test(x) ? angka(x) : 0).filter(v => v >= 1000).pop();
+  return harga ? ['', '', isi[i], '', harga, '', ''] : null;
+}
 const rincianT1 = t => {
-  const berharga = new Set();
-  return pecah(t).map(luruskan).filter(b => {
-    if (!(angka(b[3]) > 0) || /total/i.test(b.join(' '))) return false;
-    if (angka(b[4]) > 0) { berharga.add(kunciPol(b[2])); return true; }
+  const berharga = new Set(), hasil = [];
+  pecah(t).forEach(asli => {
+    const tambahan = templat() === 'T1' && berharga.size && tambahanT1(asli);
+    if (tambahan) return hasil.push(tambahan.map(String));
+    const b = luruskanT1(asli);
+    if (!(angka(b[3]) > 0) || /total/i.test(b.join(' '))) return;
+    if (angka(b[4]) > 0) berharga.add(kunciPol(b[2]));
     // Baris lanjutan satu truk: nomor polisi kosong atau sama, harga kosong
-    return !String(b[4] || '').trim() && (kunciPol(b[2]) ? berharga.has(kunciPol(b[2])) : berharga.size > 0);
-  }).map(b => [b[0], b[1], b[2], angka(b[3]), angka(b[4]), b[5], b[6]].map(x => String(x ?? '').trim()));
+    else if (String(b[4] || '').trim() || !(kunciPol(b[2]) ? berharga.has(kunciPol(b[2])) : berharga.size > 0)) return;
+    hasil.push([b[0], b[1], b[2], angka(b[3]), angka(b[4]), b[5], b[6]].map(x => String(x ?? '').trim()));
+  });
+  return hasil;
 };
 const templat = () => (customer.find(c => c.CustomerID === $('#fInv').CustomerID.value) || {}).TemplateID || 'T1';
 const NOPOL = /^\s*[A-Z]{1,2}\s*\d{1,4}\s*[A-Z]{0,3}\s*$/i, SL = /^\s*\d{4}\/\d{4}\/\d+\s*$/;
