@@ -215,7 +215,7 @@ function kartu() {
   const lewat = tempo.filter(x => telat(x) >= 0).length, lencana = $('#lonceng i');
   lencana.textContent = lewat; lencana.hidden = !lewat;
 }
-$('#logoNav').src = $('.merek img').src;
+$('#logoNav').src = $('#logoNav').nextElementSibling.src = $('.merek img').src;
 $('#memuat img').src = $('.merek img').src;
 $('#hariIni').textContent = '📅 ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 const keHalaman = h => document.querySelector(`nav [data-h=${h}]`).click();
