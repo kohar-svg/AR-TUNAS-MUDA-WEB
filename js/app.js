@@ -560,7 +560,7 @@ function tulisPeriode(t) {
 function lihatKet() {
   const f = $('#fInv'), c = customer.find(x => x.CustomerID === f.CustomerID.value);
   if (c && c.TemplateID === 'T52') {
-    $('#infoKet').textContent = f.Keterangan.value ? 'Keterangan di invoice: ' + f.Keterangan.value + ' SEBANYAK ' + total(barisAktif(), x => x[3]) + ' UNIT' : 'Pilih periode keterangan dulu.';
+    $('#infoKet').textContent = (f.Keterangan.value ? 'Keterangan di invoice: ' + f.Keterangan.value + ' SEBANYAK ' + total(barisAktif(), x => x[3]) + ' UNIT' : 'Pilih periode keterangan dulu.') + ' · Di bawah kolom AREA: ' + sj52();
     return;
   }
   let teks = f.Keterangan.value.trim() || (c && (c.Keterangan || c.KetBawaan)) || '';
@@ -955,7 +955,7 @@ function tabInv(nama) {
 }
 function formBaru() {
   const f = $('#fInv');
-  ubahId = ''; jenisGrid = ''; drafId = drafVersi = ''; kotor = false; f.reset(); f.CustomerID.disabled = f.Urut.disabled = $('#ketikCust').disabled = false;
+  ubahId = ''; jenisGrid = ''; drafId = drafVersi = ''; kotor = false; f.reset(); delete $('#bulan52').dataset.dipilih; f.CustomerID.disabled = f.Urut.disabled = $('#ketikCust').disabled = false;
   $('#grid').innerHTML = ''; $('#potong').value = '';
   aturCara('tempel');
   $('#judulInv').textContent = 'Buat invoice baru'; $('#simpanInv').textContent = '👁 Pratinjau & Simpan';
@@ -2205,6 +2205,8 @@ $('#mBaru').onclick = baruM;
 $('#mBulan').onchange = tampilM;
 onKirim('#fManual', async (d, f) => {
   d.Jenis = f.Jenis.value; d.ManualID = manualID; d.Rinci = barisM();
+  const lihat = await api('manual.pratinjau', d);
+  if (!await setujuiPratinjau(lihat.html, manualID)) return;
   const r = await api('manual.simpan', d);
   pesan('Tersimpan ' + r.Nomor + ', total Rp ' + rp(r.Total));
   f.Urut.value = '';
@@ -2399,22 +2401,41 @@ $('#dlArea').innerHTML = opsi(['W/H SEMARANG', 'W/H BALI', 'DDS JAKARTA', 'DDS J
 
 /* ---------- T52: keterangan dipilih dari periode 0, 1, atau 2 ---------- */
 const ket52 = (periode, bulan) => `BIAYA ANGKUT YIMM - WH - DEALER PERIODE ${periode} BULAN ${bulan}`;
+const blnInvoice52 = () => Number(($('#fInv').Tanggal.value || new Date().toLocaleDateString('sv-SE')).slice(5, 7));
+// Urutan: bulan di keterangan (ubah/draf), pilihan sendiri, lalu bulan tanggal invoice
+function bulan52() {
+  const ada = /^BIAYA ANGKUT YIMM - WH - DEALER PERIODE [012] BULAN ([A-Z]+)/i.exec($('#fInv').Keterangan.value);
+  const no = ada ? NAMA_BLN.findIndex(n => n.toUpperCase() === ada[1].toUpperCase()) + 1 : 0;
+  return no || Number($('#bulan52').dataset.dipilih) || blnInvoice52();
+}
+const teksBulan52 = () => NAMA_BLN[bulan52() - 1].toUpperCase();
+const sj52 = () => {
+  const th = Number(($('#fInv').Tanggal.value || new Date().toLocaleDateString('sv-SE')).slice(0, 4));
+  return 'SJ ' + teksBulan52() + ' ' + (bulan52() > blnInvoice52() ? th - 1 : th);
+};
 function isiPeriode52() {
-  const f = $('#fInv'), t52 = templat() === 'T52', sel = $('#periode52');
-  $('#kotakPeriode52').style.display = t52 ? '' : 'none';
+  const f = $('#fInv'), t52 = templat() === 'T52', sel = $('#periode52'), bln = $('#bulan52');
+  $('#kotakPeriode52').style.display = $('#kotakBulan52').style.display = t52 ? '' : 'none';
   f.Keterangan.closest('label').style.display = t52 ? 'none' : '';
   const ada = /^BIAYA ANGKUT YIMM - WH - DEALER PERIODE ([012]) /.exec(f.Keterangan.value);
   if (!t52) { if (ada && f.CustomerID.value) f.Keterangan.value = ''; return; }
-  const bulan = NAMA_BLN[(f.Tanggal.value || new Date().toLocaleDateString('sv-SE')).slice(5, 7) - 1].toUpperCase();
+  if (!bln.options.length) bln.innerHTML = NAMA_BLN.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
+  bln.value = bulan52();
   const unit = total(barisAktif(), x => x[3]);
-  // Bulan mengikuti tanggal invoice, periode yang sudah dipilih dipertahankan
-  if (ada) f.Keterangan.value = ket52(ada[1], bulan);
-  sel.innerHTML = '<option value="">— pilih periode —</option>' + [0, 1, 2].map(i => `<option value="${i}">${ket52(i, bulan)} SEBANYAK ${unit} UNIT</option>`).join('');
+  sel.innerHTML = '<option value="">— pilih periode —</option>' + [0, 1, 2].map(i => `<option value="${i}">${ket52(i, teksBulan52())} SEBANYAK ${unit} UNIT</option>`).join('');
   sel.value = ada ? ada[1] : '';
+  const judul = [...$('#grid').querySelectorAll('th')].find(x => /^Area/i.test(x.textContent));
+  if (judul) judul.innerHTML = 'Area<br><small>' + sj52() + '</small>';
 }
 $('#periode52').onchange = e => {
-  const f = $('#fInv'), bulan = NAMA_BLN[(f.Tanggal.value || new Date().toLocaleDateString('sv-SE')).slice(5, 7) - 1].toUpperCase();
-  f.Keterangan.value = e.target.value === '' ? '' : ket52(e.target.value, bulan);
+  $('#fInv').Keterangan.value = e.target.value === '' ? '' : ket52(e.target.value, teksBulan52());
+  hitung();
+};
+$('#bulan52').onchange = e => {
+  const f = $('#fInv'), periode = $('#periode52').value;
+  e.target.dataset.dipilih = e.target.value;
+  f.Keterangan.value = periode === '' ? '' : ket52(periode, NAMA_BLN[e.target.value - 1].toUpperCase());
+  kotor = true;
   hitung();
 };
 $('#fInv').Tanggal.addEventListener('change', () => hitung());
