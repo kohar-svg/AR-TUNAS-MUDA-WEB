@@ -7,7 +7,7 @@ function pesan(t) {
   clearTimeout(p.t); p.t = setTimeout(() => p.hidden = true, 3500);
 }
 // Penanda "Memproses..." hanya untuk masuk, simpan, hapus, dan unduh. Memuat daftar berjalan diam-diam.
-const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap)$/;
+const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap|pratinjau)$/;
 let sibuk = 0;
 function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 function api(aksi, data) {
@@ -277,7 +277,7 @@ onKirim('#fLogin', async (d, f) => {
   $('#avatar').textContent = String(saya.Nama || '?').charAt(0).toUpperCase();
   document.querySelectorAll('.sup').forEach(b => b.hidden = saya.Peran !== 'Supervisor');
   $('#masuk').hidden = true; $('#app').hidden = false;
-  buka('dash'); kartu(); muatAwal().catch(() => {});
+  buka('dash'); kartu(); caraCustomer('input'); tabInv('langsung'); muatAwal().catch(() => {});
   if (saya.Peran === 'Supervisor') muatRevisi();
 });
 onKirim('#fCust', async (d, f) => { await api('customer.simpan', d); f.hidden = true; pesan('Customer disimpan'); await muatCustomer(); });
@@ -732,6 +732,9 @@ onKirim('#fInv', async (d, f) => {
   d.rinci = barisAktif(); delete d.teks; delete d.cara;
   if (ubahId) d.InvoiceID = ubahId;
   else if (drafId) { d.DrafID = drafId; d.Versi = drafVersi; }
+  // Lihat dulu hasilnya; disimpan hanya setelah disetujui
+  const lihat = await api('invoice.pratinjau', d);
+  if (!await setujuiPratinjau(lihat.html, ubahId)) return;
   const r = await api('invoice.simpan', d);
   pesan((ubahId ? 'Perubahan tersimpan: ' : 'Tersimpan: ') + r.NoInvoice + (d.Sisa ? '. ' + d.Sisa.Baris + ' baris yang belum siap tetap di draf.' : ''));
   formBaru();
@@ -933,12 +936,29 @@ $('#grid').onkeydown = e => {
   hitung();
 };
 $('#potong').oninput = hitung;
+function setujuiPratinjau(html, ubah) {
+  const kotak = $('#pratinjau');
+  $('#prIsi').srcdoc = '<style>body{margin:0;padding:24px;background:#fff}</style>' + html;
+  $('#prSimpan').textContent = ubah ? '✔ Simpan perubahan' : '✔ Simpan invoice';
+  kotak.hidden = false;
+  return new Promise(selesai => {
+    const tutup = setuju => { kotak.hidden = true; $('#prIsi').srcdoc = ''; selesai(setuju); };
+    $('#prSimpan').onclick = () => tutup(true);
+    $('#prBatal').onclick = () => tutup(false);
+  });
+}
+// Menu invoice: buat langsung atau lewat draf
+function tabInv(nama) {
+  $('#inv').classList.toggle('langsung', nama === 'langsung');
+  $('#panelDraf').hidden = nama !== 'draf';
+  document.querySelectorAll('#tabInv button').forEach(b => b.classList.toggle('aktif', b.dataset.tab === nama));
+}
 function formBaru() {
   const f = $('#fInv');
   ubahId = ''; jenisGrid = ''; drafId = drafVersi = ''; kotor = false; f.reset(); f.CustomerID.disabled = f.Urut.disabled = $('#ketikCust').disabled = false;
   $('#grid').innerHTML = ''; $('#potong').value = '';
   aturCara('tempel');
-  $('#judulInv').textContent = 'Buat invoice baru'; $('#simpanInv').textContent = 'Simpan invoice';
+  $('#judulInv').textContent = 'Buat invoice baru'; $('#simpanInv').textContent = '👁 Pratinjau & Simpan';
   $('#batalUbah').hidden = true; $('#caraInv').hidden = false;
   $('#judulDraf').hidden = $('#simpanDraf').hidden = $('#kosongkan').hidden = false; $('#simpanDraf').textContent = '📝 Simpan draf';
   $('#petunjuk').textContent = 'Pilih customer dulu.'; $('#hitung').textContent = $('#infoKet').textContent = $('#cekHarga').textContent = '';
@@ -951,7 +971,7 @@ async function ubahInvoice(id) {
   $('#unduh').textContent = ''; $('#hasilNomor').textContent = '';
   try {
     const r = await api('invoice.ambil', { id });
-    formBaru();
+    formBaru(); tabInv('langsung');
     ubahId = id;
     $('#judulDraf').hidden = $('#simpanDraf').hidden = $('#kosongkan').hidden = true;
     const f = $('#fInv'), x = r.inv;
@@ -1077,7 +1097,7 @@ function tempelKeTabel() {
   const teks = $('#fInv').teks.value, rows = rincian(teks);
   // Baris yang punya nomor polisi atau shipping list mestinya terbaca semua
   const data = pecah(teks).filter(b => b.some(x => NOPOL.test(x) || SL.test(x))).length;
-  if (!rows.length) { pesan('Belum ada baris yang terbaca. Simpan sebagai draf dulu, lengkapi nanti.'); return false; }
+  if (!rows.length) { pesan('Belum ada baris yang terbaca. Buka pilihan Draf invoice untuk menyimpannya dulu.'); return false; }
   if (rows.length < data && !confirm(`Dari ${data} baris, hanya ${rows.length} yang terbaca lengkap. Baris yang belum lengkap tidak ikut ke tabel. Lanjutkan?`)) return false;
   const ada = gridTerisi();
   if (!ada) gambarGrid(rows);
@@ -1155,7 +1175,7 @@ new MutationObserver(pasangCentang).observe($('#grid'), { childList: true, subtr
 function labelSimpan() {
   if (ubahId) return;
   const n = barisCentang().length;
-  $('#simpanInv').textContent = !drafId ? 'Simpan invoice' : n ? `🧾 Buat invoice dari ${n} baris dicentang` : 'Buat invoice (centang baris dulu)';
+  $('#simpanInv').textContent = !drafId ? '👁 Pratinjau & Simpan' : n ? `🧾 Buat invoice dari ${n} baris dicentang` : 'Buat invoice (centang baris dulu)';
 }
 // Harga per truk dan blok sewa dicentang satu kelompok agar harganya tidak tertinggal
 function centang(kotak) {
@@ -1189,7 +1209,7 @@ async function bukaDraf(id, untukInvoice) {
   pesan('Membuka draf...');
   try {
     const d = await api('draf.ambil', { id }), x = d.isi;
-    formBaru();
+    formBaru(); tabInv('draf');
     if (!pilihanCust().some(o => o.value === d.CustomerID)) return pesan('Customer draf ini tidak aktif');
     pilihCustomer(d.CustomerID);
     const f = $('#fInv');
@@ -1253,7 +1273,22 @@ onKirim('#fSandi', async (d, f) => { await api('sandi.ganti', d); f.reset(); pes
 document.querySelectorAll('nav [data-h]').forEach(b => b.onclick = () => { buka(b.dataset.h); if (b.dataset.h === 'user') muatUser(); if (b.dataset.h === 'inv') muatInvoice(); });
 $('#burger').onclick = () => $('#menu').classList.toggle('buka');
 $('#keluar').onclick = () => { api('logout').catch(() => {}); saring = {}; $('#papan').innerHTML = $('#kartu').innerHTML = $('#kotakTempo').innerHTML = $('#cariAtas').value = ''; formBaru(); bulanPilih = ''; saring = {}; token = ''; customer = []; invoice = []; terima = []; $('#tBuka').innerHTML = $('#tTerima').innerHTML = $('#tBupot').innerHTML = $('#tLap').innerHTML = ''; $('#unduh').textContent = $('#tInv').innerHTML = ''; harga = []; rekonPPN = []; faktur = []; fpUbah = {}; $('#tFp').innerHTML = ''; manual = []; $('#tManual').innerHTML = ''; $('#tHarga').innerHTML = $('#tPpn').innerHTML = $('#tPpnRinci').innerHTML = ''; $('#tCust').innerHTML = $('#tUser').innerHTML = ''; $('#fCust').hidden = true; $('#app').hidden = true; $('#masuk').hidden = false; };
-$('#baru').onclick = () => formCustomer();
+$('#baru').onclick = () => { caraCustomer('input'); formCustomer(); };
+function caraCustomer(nama) {
+  $('#kotakImpor').hidden = nama !== 'impor';
+  if (nama === 'impor') $('#fCust').hidden = true;
+  $('#imporBuka').classList.toggle('aktif', nama === 'impor');
+}
+$('#imporBuka').onclick = () => caraCustomer($('#kotakImpor').hidden ? 'impor' : 'input');
+$('#tabInv').onclick = e => {
+  const nama = (e.target.closest('button') || {}).dataset?.tab;
+  if (!nama) return;
+  // Draf yang sedang dibuka tidak boleh ikut terbawa ke invoice langsung
+  if (nama === 'langsung' && (drafId || ubahId)) { if (!bolehBuang()) return; formBaru(); muatInvoice(); }
+  tabInv(nama);
+  if (nama === 'draf') muatDraf();
+};
+
 $('#cari').oninput = () => { $('#tCust').dataset.awal = '1'; tabelCustomer(); };
 $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustomer(customer.find(c => c.CustomerID === id)); };
 
@@ -1275,14 +1310,26 @@ async function muatBayar(siap) {
   tampilJadwal();
   laporan(); tampilPPN(); tampilFP(); tampilInvoice();
 }
-const daftarBupot = () => invoice.filter(x => x.Status !== 'Batal' && Number(x.PPh23) > 0 && (!PP.bupot || PP.bupot.cocok(x.Tanggal)))
+let dasarBupot = 'invoice';
+// Tanggal pembayaran yang masuk periode terpilih, dari yang terlama
+const bayarDi = x => terima.filter(t => t.InvoiceID === x.InvoiceID && (!PP.bupot || PP.bupot.cocok(t.TglBayar))).map(t => t.TglBayar).sort();
+const daftarBupot = () => invoice.filter(x => x.Status !== 'Batal' && Number(x.PPh23) > 0
+    && (dasarBupot === 'bayar' ? bayarDi(x).length : !PP.bupot || PP.bupot.cocok(x.Tanggal)))
   .sort((a, b) => !!a.NoBupot - !!b.NoBupot || urutNomor(a, b));
 function tampilBupot() {
   const pph = daftarBupot();
   $('#tBupot').innerHTML = '<tr><th>No. Invoice<th>Customer<th>PPh 23<th>No. bukti potong<th>Tanggal<th></tr>' + pph.map(x =>
-    `<tr><td>${esc(x.NoInvoice)}<td>${esc(x.Nama)}<td>${rp(x.PPh23)}<td><input value="${esc(x.NoBupot)}" placeholder="Belum diterima"><td><input type="date" value="${esc(x.TglBupot)}"><td><button data-id="${esc(x.InvoiceID)}">Simpan</button></tr>`).join('');
+    `<tr><td>${esc(x.NoInvoice)}${dasarBupot === 'bayar' ? '<br><small>Dibayar ' + bayarDi(x).map(t => t.split('-').reverse().join('/')).join(', ') + '</small>' : ''}<td>${esc(x.Nama)}<td>${rp(x.PPh23)}<td><input value="${esc(x.NoBupot)}" placeholder="Belum diterima"><td><input type="date" value="${esc(x.TglBupot)}"><td><button data-id="${esc(x.InvoiceID)}">Simpan</button></tr>`).join('');
+  if (!pph.length) $('#tBupot').insertAdjacentHTML('beforeend', `<tr class="kosong"><td colspan="6">${dasarBupot === 'bayar' ? 'Belum ada pembayaran di periode ini.' : 'Belum ada invoice ber-PPh 23 di periode ini.'}`);
   pasangCariBupot(pph);
 }
+$('#tabBupot').onclick = e => {
+  const nama = (e.target.closest('button') || {}).dataset?.tab;
+  if (!nama) return;
+  dasarBupot = nama;
+  document.querySelectorAll('#tabBupot button').forEach(b => b.classList.toggle('aktif', b.dataset.tab === nama));
+  $('#tBupot').dataset.awal = '1'; tampilBupot();
+};
 function tabelBuka() {
   const nama = $('#bCust').value.trim().toLowerCase();
   const d = invoice.filter(x => x.Status !== 'Batal' && nama && x.Nama.toLowerCase() === nama);
@@ -1624,6 +1671,7 @@ function pasangCariBupot(data) {
   const isian = (k, tipe, tambahan) => `<th><input type="${tipe}" data-sb="${k}" value="${nilai(k)}" aria-label="Cari ${k}" ${tambahan || ''}>`;
   [...t.rows].slice(1).forEach((tr, i) => {
     const x = data[i];
+    if (!x) return;
     tr.dataset.cari = JSON.stringify({ NoInvoice: x.NoInvoice, Nama: x.Nama, PPh23: String(x.PPh23), NoBupot: x.NoBupot || '', TglBupot: x.TglBupot || '' });
   });
   const daftar = (id, nilaiNya) => `<datalist id="${id}">${opsi(data.map(nilaiNya))}</datalist>`;
@@ -2447,10 +2495,10 @@ const dataInvoice = () => {
 const dataBupot = () => {
   const d = daftarBupot().sort(urutNomor), sudah = d.filter(x => x.NoBupot), belum = d.filter(x => !x.NoBupot);
   const npwp = x => (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '';
-  const rinci = [['No', 'No. Invoice', 'Tanggal invoice', 'Customer', 'NPWP', 'Nilai jasa', 'PPh 23', 'No. bukti potong', 'Tanggal bukti potong']]
-    .concat(d.map((x, i) => [i + 1, x.NoInvoice, tglID(x.Tanggal), x.Nama, npwp(x), rp(x.NilaiJasa), rp(x.PPh23), x.NoBupot || 'Belum diterima', tglID(x.TglBupot)]));
-  if (d.length) rinci.push(['TOTAL', '', '', '', '', rp(total(d, x => x.NilaiJasa)), rp(total(d, x => x.PPh23)), '', '']);
-  return { nama: 'Bukti Potong PPh 23 ' + PP.bupot.judul(), judul: 'B. RINCIAN BUKTI POTONG', rinci,
+  const rinci = [['No', 'No. Invoice', 'Tanggal invoice', 'Customer', 'NPWP', 'Nilai jasa', 'PPh 23', 'No. bukti potong', 'Tanggal bukti potong', 'Tanggal bayar']]
+    .concat(d.map((x, i) => [i + 1, x.NoInvoice, tglID(x.Tanggal), x.Nama, npwp(x), rp(x.NilaiJasa), rp(x.PPh23), x.NoBupot || 'Belum diterima', tglID(x.TglBupot), terima.filter(t => t.InvoiceID === x.InvoiceID && (dasarBupot !== 'bayar' || PP.bupot.cocok(t.TglBayar))).map(t => tglID(t.TglBayar)).join(', ')]));
+  if (d.length) rinci.push(['TOTAL', '', '', '', '', rp(total(d, x => x.NilaiJasa)), rp(total(d, x => x.PPh23)), '', '', '']);
+  return { nama: 'Bukti Potong PPh 23 ' + (dasarBupot === 'bayar' ? 'Pembayaran ' : 'Invoice ') + PP.bupot.judul(), judul: 'B. RINCIAN BUKTI POTONG', rinci,
     rekap: [['Status', 'Jumlah invoice', 'PPh 23'], ['Sudah diterima', sudah.length, rp(total(sudah, x => x.PPh23))], ['Belum diterima', belum.length, rp(total(belum, x => x.PPh23))], ['TOTAL', d.length, rp(total(d, x => x.PPh23))]] };
 };
 const dataManual = () => {
@@ -2472,7 +2520,7 @@ PP.ppn = gantiKotak('#pBulan', { ubah: p => { if (p.mode === 'bulan') $('#pBulan
 PP.fp = gantiKotak('#fpBulan', { tanggal: false, ubah: p => { $('#fpBulan').value = p.bln; fpTidakDicentang.clear(); tampilFP(); } });
 {
   const bar = document.createElement('div'), jarak = document.createElement('span');
-  bar.className = 'alat panel'; bar.append(jarak); $('#bupot').prepend(bar);
+  bar.className = 'alat panel'; bar.append(jarak); $('#tabBupot').after(bar);
   PP.bupot = pilihPeriode(jarak, { semua: true, mode: 'semua', ubah: () => { $('#tBupot').dataset.awal = '1'; tampilBupot(); } });
   tombolUnduh(bar, dataBupot);
 }
