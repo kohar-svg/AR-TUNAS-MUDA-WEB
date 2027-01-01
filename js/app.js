@@ -1919,10 +1919,16 @@ $('#pBulan').value = new Date().toLocaleDateString('sv-SE').slice(0, 7);
 function tampilPPN() {
   if (!saya || saya.Peran !== 'Supervisor') return;
   const bln = $('#pBulan').value, P = PP.ppn, rentang = !!P && P.mode === 'tanggal';
-  const daftar = invoice.filter(x => x.Status !== 'Batal' && (rentang ? P.cocok(x.Tanggal) : x.Tanggal.slice(0, 7) === bln)).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
+  const diPeriode = t => rentang ? P.cocok(t) : t.slice(0, 7) === bln;
+  // Penjualan barang bekas ikut kode 04; tidak ada di invoice, tagihan, maupun dashboard
+  const daftar = invoice.filter(x => x.Status !== 'Batal' && diPeriode(x.Tanggal)).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10))
+    .concat(barang.filter(x => diPeriode(x.Tanggal)).sort((a, b) => a.Tanggal.localeCompare(b.Tanggal)).map(x => {
+      const nilai = Number(x.Nilai), ppn = Math.round(nilai * 11 / 100);
+      return { barang: true, KodePajak: '04', NilaiJasa: nilai, PPN: ppn, TotalTagihan: nilai + ppn, NoInvoice: x.Nomor || '-', Tanggal: x.Tanggal, Nama: x.Pembeli, NPWP: x.NPWP, NoFaktur: x.NoFaktur };
+    }));
   const jumlah = d => [d.length, total(d, x => x.NilaiJasa), total(d, dpp), total(d, ppnFaktur), total(d, x => x.TotalTagihan)];
   const selisih = v => v === null ? '-' : v === 0 ? '<span class="lunas">✔ Cocok</span>' : `<b style="color:#c0262d">${rp(v)}</b>`;
-  ppnRekap = [['Kode pajak', 'Jumlah invoice', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan', 'DPP Coretax', 'PPN Coretax', 'Selisih DPP', 'Selisih PPN']];
+  ppnRekap = [['Kode pajak', 'Jumlah transaksi', 'Nilai jasa / barang', 'DPP', 'PPN', 'Total + PPN', 'DPP Coretax', 'PPN Coretax', 'Selisih DPP', 'Selisih PPN']];
   const baris = KODE_PPN.map(k => {
     const [n, nilai, d, ppn, tot] = jumlah(daftar.filter(x => x.KodePajak === k));
     const c = rekonPPN.find(r => r.Kunci === bln + '|' + k) || {};
@@ -1932,28 +1938,91 @@ function tampilPPN() {
     return `<tr data-kode="${k}"><td><b>${k}</b>${k === '08' ? '<br><small>PPN dibebaskan</small>' : ''}<td>${n}<td>${rp(nilai)}<td>${rp(d)}<td><b>${rp(ppn)}</b><td>${rp(tot)}<td><input data-c="DPP" inputmode="numeric" value="${cd === null ? '' : rp(cd)}" style="width:120px"><td><input data-c="PPN" inputmode="numeric" value="${cp === null ? '' : rp(cp)}" style="width:110px"><td>${selisih(sd)}<td>${selisih(sp)}<td><button type="button" data-rekon>Simpan</button></tr>`;
   }).join('');
   const s = jumlah(daftar);
-  const dipungut = total(daftar, x => x.PPN);
+  const dipungut = total(daftar.filter(x => x.KodePajak !== '08'), x => x.PPN);
   s[3] = dipungut;
   ppnRekap.push(['TOTAL (PPN dipungut: 04 + 05)', s[0], rp(s[1]), rp(s[2]), rp(s[3]), rp(s[4]), '', '', '', '']);
   $('#tPpn').innerHTML = '<tr>' + ppnRekap[0].map(v => '<th>' + v).join('') + '<th></tr>' + baris +
     `<tr><td><b>TOTAL</b><br><small>PPN dipungut 04+05</small><td><b>${s[0]}</b><td><b>${rp(s[1])}</b><td><b>${rp(s[2])}</b><td><b>${rp(s[3])}</b><td><b>${rp(s[4])}</b><td colspan="5"></tr>`;
+  // Pendapatan dipisah antara jasa dan penjualan barang
+  const pendapatan = [['Pendapatan jasa', daftar.filter(x => !x.barang)], ['Pendapatan penjualan barang', daftar.filter(x => x.barang)]].map(([judul, d]) => {
+    const j = jumlah(d);
+    j[3] = total(d.filter(x => x.KodePajak !== '08'), x => x.PPN);
+    return [judul, j[0], rp(j[1]), rp(j[2]), rp(j[3]), rp(j[4])];
+  });
+  pendapatan.forEach(x => {
+    ppnRekap.push(x.concat('', '', '', ''));
+    $('#tPpn').insertAdjacentHTML('beforeend', '<tr>' + x.map(v => '<td>' + esc(v)).join('') + '<td colspan="5">');
+  });
   // Pencocokan Coretax hanya per bulan; untuk rentang tanggal kolomnya tidak dipakai
   if (rentang) {
     ppnRekap = ppnRekap.map(r => r.slice(0, 6));
     $('#tPpn').innerHTML = ppnRekap.map((r, i) => '<tr>' + r.map(v => (i ? '<td>' : '<th>') + esc(v)).join('') + '</tr>').join('');
   }
-  ppnRinci = [['Kode', 'No. Invoice', 'Tanggal', 'Customer', 'NPWP', 'Nilai jasa', 'DPP', 'PPN', 'Total tagihan']];
+  const fpDari = x => x.barang ? x.NoFaktur : (faktur.find(f => f.InvoiceID === x.InvoiceID) || {}).NoFaktur;
+  ppnRinci = [['Kode', 'No. Faktur Pajak', 'No. Invoice', 'Tanggal', 'Customer / Pembeli', 'NPWP', 'Jenis', 'Nilai jasa / barang', 'DPP', 'PPN', 'Total + PPN']];
   KODE_PPN.forEach(k => {
     const d = daftar.filter(x => x.KodePajak === k);
     if (!d.length) return;
-    d.forEach(x => ppnRinci.push([k, x.NoInvoice, tglTampil(x.Tanggal), x.Nama, (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '', rp(x.NilaiJasa), rp(dpp(x)), rp(ppnFaktur(x)), rp(x.TotalTagihan)]));
+    d.forEach(x => ppnRinci.push([k, fpDari(x) || 'belum ada', x.NoInvoice, tglTampil(x.Tanggal), x.Nama, x.barang ? x.NPWP : (customer.find(c => c.CustomerID === x.CustomerID) || {}).NPWP || '',
+      x.barang ? 'Penjualan barang' : 'Jasa', rp(x.NilaiJasa), rp(dpp(x)), rp(ppnFaktur(x)), rp(x.TotalTagihan)]));
     const j = jumlah(d);
-    ppnRinci.push(['SUBTOTAL ' + k, '', '', '', '', rp(j[1]), rp(j[2]), rp(j[3]), rp(j[4])]);
+    ppnRinci.push(['SUBTOTAL ' + k, '', '', '', '', '', '', rp(j[1]), rp(j[2]), rp(j[3]), rp(j[4])]);
   });
   $('#tPpnRinci').innerHTML = ppnRinci.map((r, i) => '<tr>' + r.map(v => (i ? '<td>' : '<th>') + (/^SUBTOTAL/.test(r[0]) ? '<b>' + esc(v) + '</b>' : esc(v))).join('') + '</tr>').join('')
-    + (ppnRinci.length === 1 ? '<tr><td colspan="9">Belum ada invoice di periode ini.</tr>' : '');
+    + (ppnRinci.length === 1 ? '<tr><td colspan="11">Belum ada transaksi di periode ini.</tr>' : '');
 }
-async function muatRekonPPN() { try { rekonPPN = await api('ppn.rekon'); tampilPPN(); } catch (_) {} }
+async function muatRekonPPN() { try { [rekonPPN, faktur, barang] = await Promise.all([api('ppn.rekon'), api('fp.list'), api('barang.list')]); tampilPPN(); } catch (_) {} }
+
+/* ---------- Penjualan barang bekas ---------- */
+let barang = [], barangID = '';
+const fB = () => $('#fBarang');
+function hitungB() {
+  const n = angka(fB().Nilai.value);
+  $('#bHitung').textContent = 'Kode pajak 04 · DPP nilai lain Rp ' + rp(Math.round(n * 11 / 12)) + ' · PPN Rp ' + rp(Math.round(n * 11 / 100)) + ' · Total + PPN Rp ' + rp(n + Math.round(n * 11 / 100));
+}
+function baruB() {
+  fB().reset(); barangID = ''; fB().Tanggal.value = new Date().toLocaleDateString('sv-SE');
+  $('#judulBarang').textContent = 'Catat penjualan barang bekas'; hitungB();
+}
+const barangPeriode = () => barang.filter(x => !PP.barang || PP.barang.cocok(x.Tanggal)).sort((a, b) => a.Tanggal.localeCompare(b.Tanggal));
+function tampilB() {
+  const d = barangPeriode();
+  $('#bTotal').textContent = d.length + ' penjualan · Harga jual Rp ' + rp(total(d, x => x.Nilai)) + ' · PPN Rp ' + rp(total(d, x => Math.round(x.Nilai * 11 / 100)));
+  $('#tBarang').innerHTML = '<tr><th>Tanggal<th>No. invoice / nota<th>Pembeli<th>Uraian barang<th>Harga jual<th>PPN<th>No. faktur pajak<th></tr>' + (d.map(x =>
+    `<tr data-id="${esc(x.BarangID)}"><td>${tglTampil(x.Tanggal)}<td>${esc(x.Nomor)}<td>${esc(x.Pembeli)}<td>${esc(x.Uraian)}<td>${rp(x.Nilai)}<td>${rp(Math.round(x.Nilai * 11 / 100))}<td>${esc(x.NoFaktur || 'belum ada')}<td><button type="button" data-b="ubah">Ubah</button> <button type="button" data-b="hapus">Hapus</button></tr>`).join('') || '<tr><td colspan="8">Belum ada.</tr>');
+}
+async function muatB() { try { barang = await api('barang.list'); tampilB(); } catch (_) {} }
+const dataBarang = () => {
+  const d = barangPeriode(), ppn = x => Math.round(x.Nilai * 11 / 100);
+  const rinci = [['No', 'Tanggal', 'No. invoice / nota', 'Pembeli', 'NPWP', 'Uraian barang', 'Harga jual', 'PPN', 'No. faktur pajak']]
+    .concat(d.map((x, i) => [i + 1, tglID(x.Tanggal), x.Nomor, x.Pembeli, x.NPWP, x.Uraian, rp(x.Nilai), rp(ppn(x)), x.NoFaktur]));
+  if (d.length) rinci.push(['TOTAL', '', '', '', '', '', rp(total(d, x => x.Nilai)), rp(total(d, ppn)), '']);
+  return { nama: 'Penjualan Barang ' + PP.barang.judul(), judul: 'B. RINCIAN PENJUALAN BARANG', rinci,
+    rekap: [['Jumlah penjualan', 'Harga jual', 'PPN'], [d.length, rp(total(d, x => x.Nilai)), rp(total(d, ppn))]] };
+};
+$('#fBarang').oninput = hitungB;
+$('#bBaru').onclick = baruB;
+onKirim('#fBarang', async d => {
+  d.BarangID = barangID;
+  await api('barang.simpan', d);
+  pesan('Penjualan barang disimpan');
+  baruB(); await muatB();
+});
+$('#tBarang').onclick = async e => {
+  const aksi = e.target.dataset.b;
+  if (!aksi) return;
+  const x = barang.find(b => b.BarangID === e.target.closest('tr').dataset.id);
+  if (aksi === 'ubah') {
+    barangID = x.BarangID;
+    ['Tanggal', 'Nomor', 'Pembeli', 'NPWP', 'Uraian', 'NoFaktur'].forEach(k => fB()[k].value = x[k]);
+    fB().Nilai.value = rp(x.Nilai);
+    $('#judulBarang').textContent = 'Ubah penjualan barang'; hitungB(); fB().scrollIntoView();
+  } else if (confirm('Hapus penjualan ke ' + x.Pembeli + ' senilai Rp ' + rp(x.Nilai) + '?')) {
+    try { await api('barang.hapus', { id: x.BarangID }); pesan('Dihapus'); if (barangID === x.BarangID) baruB(); await muatB(); } catch (_) {}
+  }
+};
+document.querySelector('nav [data-h=barang]').addEventListener('click', () => { if (!barangID) baruB(); muatB(); });
+$('#keluar').addEventListener('click', () => { barang = []; $('#tBarang').innerHTML = ''; baruB(); });
 $('#pBulan').onchange = tampilPPN;
 $('#tPpn').onclick = async e => {
   if (!e.target.hasAttribute('data-rekon')) return;
@@ -1995,17 +2064,18 @@ function tampilFP() {
   const belum = semua.filter(x => !tersimpan(x.InvoiceID)).length;
   $('#fpInfo').textContent = semua.length + ' invoice · ' + belum + ' belum ada faktur pajak' + (Object.keys(fpUbah).length ? ' · ' + Object.keys(fpUbah).length + ' perubahan belum disimpan' : '');
   const n2 = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 0 });
-  let t = [0, 0, 0, 0, 0];
+  let t = [0, 0], ppnPungut = 0, ppnBebas = 0;
   const baris = daftar.map(x => {
     const f = dataFP(x.InvoiceID), k = x.KodePajak, nilai = Number(x.NilaiJasa);
-    const lain = k === '05' ? nilai : nilai * 11 / 12, angka2 = [nilai, lain, k === '08' ? nilai * 0.11 : 0, k === '05' ? nilai * 0.011 : 0, k === '04' ? nilai * 0.11 : 0];
-    t = t.map((v, i) => v + angka2[i]);
+    const lain = k === '05' ? nilai : nilai * 11 / 12, ppn = k === '05' ? nilai * 0.011 : nilai * 0.11;
+    t = [t[0] + nilai, t[1] + lain];
+    k === '08' ? ppnBebas += ppn : ppnPungut += ppn;
     const centang = !tersimpan(x.InvoiceID) && !fpTidakDicentang.has(x.InvoiceID);
     return `<tr data-id="${esc(x.InvoiceID)}"><td><input type="checkbox" class="fpPilih" ${centang ? 'checked' : ''}><td><input class="fpNo" value="${esc(f.NoFaktur)}" inputmode="numeric" maxlength="20" placeholder="belum ada" style="width:180px"><td>${tglTampil(x.Tanggal)}<td>${esc(x.NoInvoice)}` +
-      angka2.map(v => '<td>' + n2(v)).join('') + `<td><select class="fpJenis">${JENIS_FP.map(j => `<option ${j === (f.Jenis || jenisFP(x)) ? 'selected' : ''}>${j}</option>`).join('')}</select><td>${esc(x.Nama)}</tr>`;
+      `<td>${n2(nilai)}<td>${n2(lain)}<td><b>${esc(k)}</b><td>${n2(ppn)}<td><select class="fpJenis">${JENIS_FP.map(j => `<option ${j === (f.Jenis || jenisFP(x)) ? 'selected' : ''}>${j}</option>`).join('')}</select><td>${esc(x.Nama)}</tr>`;
   }).join('');
-  $('#tFp').innerHTML = '<tr><th><input type="checkbox" id="fpSemua" aria-label="Centang semua"><th>No. Faktur Pajak<th>Tgl Invoice<th>No. Invoice<th>DPP<th>DPP Nilai Lain<th>PPN Dibebaskan<th>PPN 1,1%<th>PPN 11%<th>Jenis<th>Nama Customer</tr>' +
-    (baris || '<tr><td colspan="11">Tidak ada invoice.</tr>') + (baris ? '<tr><td colspan="4"><b>TOTAL</b>' + t.map(v => '<td><b>' + n2(v) + '</b>').join('') + '<td colspan="2"></tr>' : '');
+  $('#tFp').innerHTML = '<tr><th><input type="checkbox" id="fpSemua" aria-label="Centang semua"><th>No. Faktur Pajak<th>Tgl Invoice<th>No. Invoice<th>DPP<th>DPP Nilai Lain<th>Kode Pajak<th>PPN<th>Jenis<th>Nama Customer</tr>' +
+    (baris || '<tr><td colspan="10">Tidak ada invoice.</tr>') + (baris ? `<tr><td colspan="4"><b>TOTAL</b><td><b>${n2(t[0])}</b><td><b>${n2(t[1])}</b><td><td><b>${n2(ppnPungut)}</b><br><small>dipungut 04+05</small>${ppnBebas ? '<br><small>08 dibebaskan: ' + n2(ppnBebas) + '</small>' : ''}<td colspan="2"></tr>` : '');
 }
 async function muatFP() { try { faktur = await api('fp.list'); tampilFP(); } catch (_) {} }
 $('#fpBulan').onchange = () => { fpTidakDicentang.clear(); tampilFP(); };
@@ -2531,6 +2601,12 @@ const dataManual = () => {
   return { nama: 'Invoice Manual ' + P.judul(), judul: 'B. RINCIAN INVOICE MANUAL', rinci,
     rekap: [['Jenis', 'Jumlah', 'Total']].concat(grup, [['TOTAL', d.length, rp(total(d, x => x.Total))]]) };
 };
+{
+  const bar = document.createElement('div'), jarak = document.createElement('span'), teks = document.createElement('b');
+  bar.className = 'alat panel'; teks.id = 'bTotal'; teks.style.alignSelf = 'center'; bar.append(jarak); $('#fBarang').after(bar);
+  PP.barang = pilihPeriode(jarak, { semua: true, ubah: tampilB });
+  tombolUnduh(bar, dataBarang); bar.append(teks);
+}
 // Kotak bulan lama disembunyikan; nilainya tetap dipakai bagian lain
 const gantiKotak = (id, opsiPeriode) => { const lama = $(id).closest('label'); lama.style.display = 'none'; return pilihPeriode(lama, opsiPeriode); };
 PP.inv = gantiKotak('#bulanInv', { semua: true, ubah: p => { if (p.mode !== 'tanggal') bulanPilih = p.mode === 'semua' ? 'semua' : p.bln; saring = {}; tampilDariAwal(); } });
