@@ -7,7 +7,7 @@ function pesan(t) {
   clearTimeout(p.t); p.t = setTimeout(() => p.hidden = true, 3500);
 }
 // Penanda "Memproses..." hanya untuk masuk, simpan, hapus, dan unduh. Memuat daftar berjalan diam-diam.
-const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap|pratinjau)$/;
+const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap|pratinjau|baca)$/;
 let sibuk = 0;
 function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 function api(aksi, data) {
@@ -951,6 +951,8 @@ function setujuiPratinjau(html, ubah) {
 function tabInv(nama) {
   $('#inv').classList.toggle('langsung', nama === 'langsung');
   $('#panelDraf').hidden = nama !== 'draf';
+  $('#inv').classList.toggle('pdf', nama === 'pdf');
+  $('#panelPdf').hidden = nama !== 'pdf';
   document.querySelectorAll('#tabInv button').forEach(b => b.classList.toggle('aktif', b.dataset.tab === nama));
 }
 function formBaru() {
@@ -1287,7 +1289,77 @@ $('#tabInv').onclick = e => {
   if (nama === 'langsung' && (drafId || ubahId)) { if (!bolehBuang()) return; formBaru(); muatInvoice(); }
   tabInv(nama);
   if (nama === 'draf') muatDraf();
+  if (nama === 'pdf') siapkanPdf();
 };
+
+/* ---------- Upload PDF surat jalan menjadi draf ---------- */
+let pdfBaca = null, tipeMotor = {};
+// Hanya customer yang formatnya memakai kolom No. Truk, No. DO, dan Shipping List
+const custPdf = () => customer.filter(c => c.Aktif === 'YA' && /^T(2|3[0-4]|37)$/.test(c.TemplateID)).sort((a, b) => a.Nama.localeCompare(b.Nama));
+const hargaPdf = (id, ket) => [...new Set(harga.filter(h => h.CustomerID === id && !lembur(h) && rapiKat(h.Catatan) === rapiKat(ket)).map(h => Number(h.Harga)))];
+const tampilTipe = () => $('#tTipe').innerHTML = '<tr><th>Kode Type<th>Keterangan</tr>' + Object.keys(tipeMotor).sort().map(k => `<tr><td>${esc(k)}<td>${esc(tipeMotor[k])}</tr>`).join('');
+async function siapkanPdf() {
+  const sel = $('#pdfCust'), lama = sel.value;
+  sel.innerHTML = '<option value="">— pilih customer —</option>' + custPdf().map(c => `<option value="${esc(c.CustomerID)}">${esc(c.Nama)}</option>`).join('');
+  sel.value = lama;
+  try { tipeMotor = await api('tipe.list'); tampilTipe(); } catch (_) {}
+}
+// Baris draf: [tanggal, DO|shipping list, truk, unit, jumlah, keterangan, harga satuan]
+function barisPdf() {
+  const id = $('#pdfCust').value;
+  return pdfBaca.baris.map(b => {
+    const ket = tipeMotor[b.kode] || '', h = ket ? hargaPdf(id, ket) : [], satuan = h.length === 1 ? h[0] : 0;
+    return { b, ket, satuan, isi: [b.tanggal, b.doNo + '|' + b.ppb, b.truk, String(b.unit), satuan ? String(satuan * b.unit) : '', ket, satuan ? String(satuan) : ''] };
+  });
+}
+function tampilPdf() {
+  const el = $('#pdfHasil');
+  if (!pdfBaca) { el.innerHTML = ''; return; }
+  const d = barisPdf(), asing = [...new Set(d.filter(x => !x.ket).map(x => x.b.kode))];
+  const kosong = [...new Set(d.filter(x => x.ket && !x.satuan).map(x => x.ket))];
+  const catatan = pdfBaca.peringatan.concat(
+    asing.map(k => 'Kode Type ' + k + ' belum dikenal. Tambahkan di "Daftar Type motor" di bawah.'),
+    kosong.map(k => 'Harga ' + k + ' untuk customer ini belum ada atau lebih dari satu. Isi harganya di draf.'));
+  el.innerHTML = `<p><b>Terbaca ${pdfBaca.lembar} lembar · ${d.length} baris · ${total(d, x => x.b.unit)} unit · Rp ${rp(total(d, x => x.satuan * x.b.unit))}</b></p>` +
+    (catatan.length ? '<ul style="color:#c0262d;margin:6px 0 6px 18px">' + catatan.map(c => '<li>' + esc(c)).join('') + '</ul>' : '<p class="lunas">✔ Jumlah baris cocok dengan angka Total di tiap surat.</p>') +
+    '<div class="gulir"><table><tr><th>No. Truk<th>No. DO<th>Shipping List<th>Tanggal<th>Type<th>Unit<th>Harga<th>Jumlah<th>Ket.</tr>' +
+    d.map(x => `<tr><td>${esc(x.b.truk)}<td>${esc(x.b.doNo)}<td>${esc(x.b.ppb)}<td>${esc(x.b.tanggal)}<td>${esc(x.b.kode)}<td>${x.b.unit}<td>${rp(x.satuan)}<td>${rp(x.satuan * x.b.unit)}<td>${esc(x.ket)}</tr>`).join('') +
+    '</table></div><p>Cocokkan dulu dengan surat jalannya.</p><button type="button" class="utama" id="pdfDraf">📝 Buat draf</button>';
+}
+$('#pdfCust').onchange = tampilPdf;
+$('#pdfBerkas').onchange = () => { pdfBaca = null; tampilPdf(); };
+$('#pdfBaca').onclick = async e => {
+  const berkas = $('#pdfBerkas').files[0];
+  if (!$('#pdfCust').value) return pesan('Pilih customer dulu');
+  if (!berkas) return pesan('Pilih berkas PDF dulu');
+  if (berkas.size > 14e6) return pesan('PDF terlalu besar (maksimal 14 MB). Pecah menjadi beberapa berkas.');
+  const tombol = e.target;
+  tombol.disabled = true; pdfBaca = null; $('#pdfHasil').textContent = 'Sedang membaca PDF, bisa sampai beberapa menit...';
+  try {
+    const isi = await new Promise((ok, gagal) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(',')[1]); f.onerror = gagal; f.readAsDataURL(berkas); });
+    const hasil = await api('pdf.baca', { isi });
+    // Jumlah halaman PDF dibandingkan dengan lembar yang terbaca, agar tidak ada surat yang terlewat
+    const halaman = (atob(isi).match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+    if (halaman && halaman !== hasil.lembar) hasil.peringatan.unshift('PDF berisi ' + halaman + ' halaman, tetapi yang terbaca ' + hasil.lembar + ' lembar.');
+    pdfBaca = hasil; tipeMotor = hasil.tipe; tampilTipe(); tampilPdf();
+  } catch (_) { $('#pdfHasil').textContent = ''; }
+  finally { tombol.disabled = false; }
+};
+$('#pdfHasil').onclick = e => {
+  if (e.target.id !== 'pdfDraf' || !bolehBuang()) return;
+  const id = $('#pdfCust').value, rows = barisPdf().map(x => x.isi), judul = 'PDF ' + $('#pdfBerkas').files[0].name.replace(/\.pdf$/i, '');
+  formBaru(); tabInv('draf'); pilihCustomer(id);
+  gambarGrid(rows); aturCara('ketik'); hitung();
+  $('#judulDraf').value = judul.slice(0, 100);
+  pdfBaca = null; tampilPdf(); $('#pdfBerkas').value = '';
+  $('#simpanDraf').click();
+};
+$('#fTipe').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  try { tipeMotor = await api('tipe.simpan', { Kode: f.Kode.value, Keterangan: f.Keterangan.value }); f.reset(); tampilTipe(); tampilPdf(); pesan('Type disimpan'); } catch (_) {}
+};
+$('#keluar').addEventListener('click', () => { pdfBaca = null; tampilPdf(); $('#pdfBerkas').value = ''; });
 
 $('#cari').oninput = () => { $('#tCust').dataset.awal = '1'; tabelCustomer(); };
 $('#tCust').onclick = e => { const id = e.target.dataset.id; if (id) formCustomer(customer.find(c => c.CustomerID === id)); };
