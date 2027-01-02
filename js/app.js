@@ -10,15 +10,16 @@ function pesan(t) {
 const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap|pratinjau|baca)$/;
 let sibuk = 0;
 function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
-function api(aksi, data) {
+// diam = berjalan di belakang: tanpa layar "Memproses" dan tanpa pesan gagal
+function api(aksi, data, diam) {
   return new Promise((ya, tidak) => {
-    const tanda = DITANDAI.test(aksi);
+    const tanda = !diam && DITANDAI.test(aksi);
     if (tanda) tandaSibuk(1);
     const selesai = () => { if (tanda) tandaSibuk(-1); };
     const gagal = m => {
       selesai();
       if (m === 'SESI_HABIS') { if (token) { token = ''; alert('Sesi habis, silakan masuk lagi.'); $('#app').hidden = true; $('#masuk').hidden = false; } }
-      else pesan(m);
+      else if (!diam) pesan(m);
       tidak(new Error(m));
     };
     google.script.run.withSuccessHandler(r => r.ok ? (selesai(), ya(r.data)) : gagal(r.pesan))
@@ -705,10 +706,10 @@ async function hapusInvoiceUI(ids) {
     pesan(ids.length + ' invoice dihapus');
   } catch (_) {} finally { $('#hapusPilih').disabled = false; }
 }
-async function buatPdf(id) {
+async function buatPdf(id, diam) {
   $('#unduh').textContent = 'Menyiapkan PDF...';
   try {
-    const r = await api('invoice.pdf', { id });
+    const r = await api('invoice.pdf', { id }, diam);
     $('#unduh').innerHTML = `<a class="panel" download="${esc(r.nama)}" href="data:application/pdf;base64,${r.isi}">⬇ Unduh ${esc(r.nama)}</a>`;
     $('#unduh').scrollIntoView();
   } catch (_) { $('#unduh').textContent = ''; }
@@ -734,6 +735,32 @@ $('#tInv').onclick = async e => {
   if (batal) hapusInvoiceUI([batal]);
   if (e.target.id === 'halIni') document.querySelectorAll('#tInv tr:not([hidden]) .pilih').forEach(c => c.checked = e.target.checked);
 };
+// Pratinjau disiapkan diam-diam sejak data selesai diisi, agar saat tombolnya ditekan langsung tampil
+let prSiap = null, prTunda;
+function siapkanPratinjau() {
+  const f = $('#fInv');
+  if (!token || drafId || (!ubahId && !f.CustomerID.value) || (cara() === 'tempel' && gridTerisi())) return;
+  if (templat() === 'T52' && !$('#periode52').value) return;
+  const d = Object.fromEntries(new FormData(f));
+  d.rinci = barisAktif(); delete d.teks; delete d.cara;
+  if (ubahId) d.InvoiceID = ubahId;
+  const kunci = JSON.stringify(d);
+  if (!d.rinci.length || (prSiap && prSiap.kunci === kunci && Date.now() - prSiap.waktu < 60000)) return;
+  prSiap = { kunci, waktu: Date.now(), janji: api('invoice.pratinjau', d, true) };
+  prSiap.janji.catch(() => {});
+}
+['input', 'change', 'click'].forEach(jenis => $('#fInv').addEventListener(jenis, e => {
+  if (e.target.closest('[type=submit], .utama')) return;
+  clearTimeout(prTunda); prTunda = setTimeout(siapkanPratinjau, 1200);
+}));
+async function ambilPratinjau(d) {
+  clearTimeout(prTunda);
+  if (prSiap && prSiap.kunci === JSON.stringify(d) && Date.now() - prSiap.waktu < 60000) {
+    tandaSibuk(1);
+    try { return await prSiap.janji; } catch (_) { prSiap = null; } finally { tandaSibuk(-1); }
+  }
+  return api('invoice.pratinjau', d);
+}
 onKirim('#fInv', async (d, f) => {
   if (!ubahId && !d.CustomerID) return pesan('Pilih customer dari daftar dulu');
   const pilih = barisCentang();
@@ -753,9 +780,10 @@ onKirim('#fInv', async (d, f) => {
   if (ubahId) d.InvoiceID = ubahId;
   else if (drafId) { d.DrafID = drafId; d.Versi = drafVersi; }
   // Lihat dulu hasilnya; disimpan hanya setelah disetujui
-  const lihat = await api('invoice.pratinjau', d);
+  const lihat = await ambilPratinjau(d);
   if (!await setujuiPratinjau(lihat.html, ubahId)) return;
   const r = await api('invoice.simpan', d);
+  prSiap = null;
   pesan((ubahId ? 'Perubahan tersimpan: ' : 'Tersimpan: ') + r.NoInvoice + (d.Sisa ? '. ' + d.Sisa.Baris + ' baris yang belum siap tetap di draf.' : ''));
   formBaru();
   $('#fNomor').reset(); $('#hasilNomor').textContent = '';
@@ -763,7 +791,7 @@ onKirim('#fInv', async (d, f) => {
   if (bulanPilih !== 'semua') bulanPilih = r.Tanggal.slice(0, 7);
   muatDraf();
   muatInvoice().catch(() => {});
-  buatPdf(r.InvoiceID);
+  buatPdf(r.InvoiceID, true); // PDF disiapkan di belakang, layar langsung bisa dipakai
 });
 
 /* Tabel ketik / ubah. Satu kolom: [judul, nomor isian (0-6), bagian ke-, jenis]
