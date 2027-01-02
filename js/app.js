@@ -7,7 +7,7 @@ function pesan(t) {
   clearTimeout(p.t); p.t = setTimeout(() => p.hidden = true, 3500);
 }
 // Penanda "Memproses..." hanya untuk masuk, simpan, hapus, dan unduh. Memuat daftar berjalan diam-diam.
-const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap|pratinjau|baca)$/;
+const DITANDAI = /^(login|logout|sandi\.ganti|invoice\.tglDiterima)$|\.(permanen|simpan|hapus|batal|impor|pdf|excel|unduh|coretax|lunas|kirim|ambil|minta|putus|rekap|pratinjau|baca)$/;
 let sibuk = 0;
 function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 // diam = berjalan di belakang: tanpa layar "Memproses" dan tanpa pesan gagal
@@ -123,7 +123,7 @@ function kartu() {
   const sup = saya.Peran === 'Supervisor';
   const hari = isoLokal(new Date()), bln = hari.slice(0, 7), blnLalu = geserBulan(bln, -1);
   // Admin AR hanya melihat hasil buatannya sendiri di dasbor; daftar di menu Invoice tetap lengkap
-  const sah = invoice.filter(x => x.Status !== 'Batal' && (sup || x.DibuatOleh === saya.Username));
+  const sah = invoice.filter(x => invAktif(x) && (sup || x.DibuatOleh === saya.Username));
   const uang = sup ? terima : [];
   const sisa = x => Number(x.Sisa ?? (x.TotalTagihan - x.PPh23));
   const buka = sup ? sah.filter(x => sisa(x) > 1) : [];
@@ -306,6 +306,8 @@ onKirim('#fImpor', async (d, f) => {
 /* Invoice */
 let invoice = [];
 const rp = n => Number(n).toLocaleString('id-ID');
+// Invoice batal permanen tetap tampil di daftar, tetapi tidak dihitung di mana pun
+const invAktif = x => !String(x.Status).startsWith('Batal');
 // "Rp 3.910.000,00" atau "3,910,000" menjadi 3910000
 const angka = t => Number(String(t || '').replace(/[^\d.,]/g, '').replace(/[.,]\d{1,2}$/, '').replace(/[.,]/g, ''));
 // Nomor polisi jadi patokan, agar kolom kosong tambahan dari Excel tidak menggeser data
@@ -639,7 +641,7 @@ const urutNomor = (a, b) => b.Tanggal.slice(0, 7).localeCompare(a.Tanggal.slice(
 function barisSaring() {
   const isian = (k, tulis) => `<input type="search" data-saring="${k}" list="dlInv${k}" value="${esc(saring[k])}" placeholder="${tulis}" aria-label="Cari ${k}" autocomplete="off">`;
   const kalender = k => `<input type="date" data-saring="${k}" value="${esc(saring[k])}" aria-label="Cari ${k}">`;
-  const status = ['Belum Bayar', 'Sebagian', 'Sudah Bayar'].map(s => `<option ${saring.Status === s ? 'selected' : ''}>${s}</option>`).join('');
+  const status = ['Belum Bayar', 'Sebagian', 'Sudah Bayar', 'Batal Permanen'].map(s => `<option ${saring.Status === s ? 'selected' : ''}>${s}</option>`).join('');
   return `<tr class="saring"><th><th>${isian('NoInvoice', '🔍 nomor')}<th>${kalender('Tanggal')}<th>${isian('Nama', '🔍 nama')}` +
     `<th>${isian('TotalTagihan', '🔍')}<th>${isian('PPN', '🔍')}<th>${isian('PPh23', '🔍')}<th>${kalender('JatuhTempo')}` +
     `<th><select data-saring="Status" aria-label="Cari status"><option value="">Semua</option>${status}</select>` +
@@ -700,6 +702,26 @@ function tampilInvoice() {
   kartu();
 }
 // Daftar langsung diperbarui di layar, tidak perlu memuat ulang dari server
+// Tombol Batal di satu baris: pilih input ulang (dihapus) atau permanen (nomor tetap terpakai)
+function pilihBatal(id) {
+  const x = invoice.find(i => i.InvoiceID === id);
+  if (!x || !invAktif(x)) return hapusInvoiceUI([id]);
+  const kotak = $('#pilihBatal');
+  $('#batalNomor').textContent = x.NoInvoice + ' · ' + x.Nama;
+  kotak.hidden = false;
+  const tutup = () => { kotak.hidden = true; };
+  $('#batalTutup').onclick = tutup;
+  $('#batalUlang').onclick = () => { tutup(); hapusInvoiceUI([id]); };
+  $('#batalTetap').onclick = async () => {
+    tutup();
+    if (!confirm('Batal permanen ' + x.NoInvoice + '?\nSemua nilainya menjadi 0 dan tidak bisa dikembalikan.')) return;
+    try {
+      Object.assign(x, await api('invoice.permanen', { id }));
+      tampilInvoice(); pesan(x.NoInvoice + ' dibatalkan permanen');
+      muatInvoice().catch(() => {});
+    } catch (_) {}
+  };
+}
 async function hapusInvoiceUI(ids) {
   if (!ids.length) return pesan('Centang invoice dulu');
   if (!confirm('Hapus ' + ids.length + ' invoice?')) return;
@@ -738,7 +760,7 @@ $('#tInv').onclick = async e => {
   if (ubah) ubahInvoice(ubah);
   if (tgl) isiTglDiterima(tgl);
   if (lunas) tandaiBayar(lunas, e.target);
-  if (batal) hapusInvoiceUI([batal]);
+  if (batal) pilihBatal(batal);
   if (e.target.id === 'halIni') document.querySelectorAll('#tInv tr:not([hidden]) .pilih').forEach(c => c.checked = e.target.checked);
 };
 // Pratinjau disiapkan diam-diam sejak data selesai diisi, agar saat tombolnya ditekan langsung tampil
@@ -1341,7 +1363,7 @@ $('#tDraf').onclick = async e => {
 };
 
 /* Status pembayaran */
-const statusHtml = x => x.Status === 'Lunas' ? '<span class="lunas">✔ Sudah Bayar</span>'
+const statusHtml = x => !invAktif(x) ? '<span style="color:#c0262d;font-weight:600">✖ Batal Permanen</span>' : x.Status === 'Lunas' ? '<span class="lunas">✔ Sudah Bayar</span>'
   : saya.Peran !== 'Supervisor' ? esc(x.Status) : `${esc(x.Status)} <button type="button" data-lunas="${esc(x.InvoiceID)}">Tandai sudah bayar</button>`;
 async function tandaiBayar(id, tombol) {
   const x = inv(id);
@@ -1457,7 +1479,7 @@ async function muatBayar(siap) {
   if (saya.Peran !== 'Supervisor') { invoice = siap || await api('invoice.list'); return tampilInvoice(); }
   const d = siap || await api('bayar.data');
   invoice = d.invoice; terima = d.terima;
-  const buka = invoice.filter(x => x.Status !== 'Batal');
+  const buka = invoice.filter(x => invAktif(x));
   $('#custBayar').innerHTML = opsi(buka.map(x => x.Nama));
   tabelBuka();
   $('#tTerima').innerHTML = '<tr><th>Tanggal<th>No. Invoice<th>Customer<th>Diterima<th>Klaim<th>Referensi<th></tr>' + terima.slice().reverse().map(t =>
@@ -1470,7 +1492,7 @@ async function muatBayar(siap) {
 let dasarBupot = 'invoice';
 // Tanggal pembayaran yang masuk periode terpilih, dari yang terlama
 const bayarDi = x => terima.filter(t => t.InvoiceID === x.InvoiceID && (!PP.bupot || PP.bupot.cocok(t.TglBayar))).map(t => t.TglBayar).sort();
-const daftarBupot = () => invoice.filter(x => x.Status !== 'Batal' && Number(x.PPh23) > 0
+const daftarBupot = () => invoice.filter(x => invAktif(x) && Number(x.PPh23) > 0
     && (dasarBupot === 'bayar' ? bayarDi(x).length : !PP.bupot || PP.bupot.cocok(x.Tanggal)))
   .sort((a, b) => !!a.NoBupot - !!b.NoBupot || urutNomor(a, b));
 function tampilBupot() {
@@ -1489,7 +1511,7 @@ $('#tabBupot').onclick = e => {
 };
 function tabelBuka() {
   const nama = $('#bCust').value.trim().toLowerCase();
-  const d = invoice.filter(x => x.Status !== 'Batal' && nama && x.Nama.toLowerCase() === nama);
+  const d = invoice.filter(x => invAktif(x) && nama && x.Nama.toLowerCase() === nama);
   $('#tBuka').dataset.nama = nama;
   $('#tBuka').innerHTML = d.length ? '<tr><th>No. Invoice<th>Jatuh tempo<th>Sisa<th>Diterima<th>Klaim<th>Ket. klaim</tr>' + d.map(x => x.Status === 'Lunas'
     ? `<tr><td>${esc(x.NoInvoice)}<td>${esc(x.JatuhTempo)}<td>0<td colspan="3"><span class="lunas">✔ Sudah Bayar</span></tr>`
@@ -1509,7 +1531,7 @@ function laporan() {
   const q = $('#lCust').value.trim().toLowerCase(), status = $('#lStatus').value, pajak = $('#lPajak').value;
   const dari = $('#lDari').value, sampai = $('#lSampai').value, hari = new Date().toLocaleDateString('sv-SE');
   const dalam = t => (!dari || t >= dari) && (!sampai || t <= sampai);
-  const sah = invoice.filter(x => x.Status !== 'Batal');
+  const sah = invoice.filter(invAktif);
   $('#dlLap').innerHTML = opsi(sah.map(x => x.Nama));
   const cocok = sah.filter(x => (!q || x.Nama.toLowerCase().includes(q)) && (!pajak || x.KodePajak === pajak)
     && (!status || (status === 'lewat' ? x.Sisa > 1 && x.JatuhTempo < hari : x.Status === status)));
@@ -1734,6 +1756,7 @@ async function buatExcel(id) {
 
 /* Izin revisi */
 function tombolRevisi(x) {
+  if (!invAktif(x)) return '';
   const id = esc(x.InvoiceID);
   if (saya.Peran === 'Supervisor' || x.Revisi === 'Diizinkan') return `<button data-ubah="${id}" class="utama">Revisi</button>`;
   if (x.Revisi === 'Menunggu') return '<button disabled>Menunggu izin</button>';
@@ -1743,6 +1766,7 @@ function tombolRevisi(x) {
 }
 // Tanggal diterima: Admin AR hanya bisa mengisi yang masih kosong, Supervisor bisa mengubah dan menghapus
 function tombolTgl(x) {
+  if (!invAktif(x)) return '';
   const id = esc(x.InvoiceID);
   if (saya.Peran === 'Supervisor') return `<button data-tgl="${id}">${x.TglDiterima ? 'Ubah tgl diterima' : 'Isi tgl diterima'}</button>`;
   return x.TglDiterima ? '' : `<button data-tgl="${id}">Isi tgl diterima</button>`;
@@ -1861,7 +1885,7 @@ const dicentang = new Set();
 const tglTampil = t => t ? t.split('-').reverse().join('/') : '';
 function tampilJadwal() {
   const hari = new Date().toLocaleDateString('sv-SE'), q = $('#jCust').value.trim().toLowerCase();
-  const buka = invoice.filter(x => x.Status !== 'Batal' && x.Sisa > 1);
+  const buka = invoice.filter(x => invAktif(x) && x.Sisa > 1);
   $('#custJadwal').innerHTML = [...new Set(buka.map(x => x.Nama))].sort().map(n => `<option value="${esc(n)}">`).join('');
   const d = buka.filter(x => x.Nama.toLowerCase().includes(q) && (!$('#jTempo').checked || x.JatuhTempo < hari))
     .sort((a, b) => a.JatuhTempo.localeCompare(b.JatuhTempo) || a.Nama.localeCompare(b.Nama));
@@ -2090,7 +2114,7 @@ function tampilPPN() {
   const bln = $('#pBulan').value, P = PP.ppn, rentang = !!P && P.mode === 'tanggal';
   const diPeriode = t => rentang ? P.cocok(t) : t.slice(0, 7) === bln;
   // Penjualan barang bekas ikut kode 04; tidak ada di invoice, tagihan, maupun dashboard
-  const daftar = invoice.filter(x => x.Status !== 'Batal' && diPeriode(x.Tanggal)).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10))
+  const daftar = invoice.filter(x => invAktif(x) && diPeriode(x.Tanggal)).sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10))
     .concat(barang.filter(x => diPeriode(x.Tanggal)).sort((a, b) => a.Tanggal.localeCompare(b.Tanggal)).map(x => {
       const nilai = Number(x.Nilai), ppn = Math.round(nilai * 11 / 100);
       return { barang: true, KodePajak: '04', NilaiJasa: nilai, PPN: ppn, TotalTagihan: nilai + ppn, NoInvoice: x.Nomor || '-', Tanggal: x.Tanggal, Nama: x.Pembeli, NPWP: x.NPWP, NoFaktur: x.NoFaktur };
@@ -2223,7 +2247,7 @@ const jenisFP = x => {
   return x.KodePajak === '05' ? 'PENDAPATAN FF' : x.KodePajak === '04' && /^T(25|28|29|35|36|44|45)$/.test(t) ? 'PENDAPATAN SEWA' : 'PENDAPATAN';
 };
 const dataFP = id => Object.assign({ NoFaktur: '', Jenis: '' }, faktur.find(f => f.InvoiceID === id), fpUbah[id]);
-const fpBulanIni = () => invoice.filter(x => x.Status !== 'Batal' && x.Tanggal.slice(0, 7) === $('#fpBulan').value)
+const fpBulanIni = () => invoice.filter(x => invAktif(x) && x.Tanggal.slice(0, 7) === $('#fpBulan').value)
   .sort((a, b) => parseInt(a.NoInvoice, 10) - parseInt(b.NoInvoice, 10));
 function tampilFP() {
   if (!saya || saya.Peran !== 'Supervisor') return;
@@ -2276,7 +2300,7 @@ $('#tFp').addEventListener('paste', e => {
 });
 function tandaiFP(c) { const id = c.closest('tr').dataset.id; c.checked ? fpTidakDicentang.delete(id) : fpTidakDicentang.add(id); }
 $('#fpCocok').onclick = () => {
-  const peta = new Map(invoice.filter(x => x.Status !== 'Batal').map(x => [x.NoInvoice.toUpperCase(), x]));
+  const peta = new Map(invoice.filter(x => invAktif(x)).map(x => [x.NoInvoice.toUpperCase(), x]));
   let cocok = 0; const gagal = [];
   $('#fpTempel').value.split(/\r?\n/).filter(b => b.trim()).forEach(b => {
     const no = /\d{3,}\/PT-TM\/[A-Z]+\/[IVX]+\/\d{4}/i.exec(b), fp = /(?<!\d)\d{16,17}(?!\d)/.exec(b);
