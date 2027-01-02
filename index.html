@@ -37,6 +37,11 @@
 .logoNav .koin{width:46px;height:46px}
 .koin:hover .isiKoin,.koin:active .isiKoin{animation:putarKoin 2.4s linear infinite}
 @keyframes putarKoin{to{transform:rotateY(360deg)}}
+#pilihBatal{position:fixed;inset:0;z-index:60;background:rgba(10,20,50,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#pilihBatal[hidden]{display:none}
+#pilihBatal>div{background:#fff;color:#0b1f4a;border-radius:16px;padding:22px;width:100%;max-width:420px}
+#pilihBatal button{display:block;width:100%;text-align:left;margin-top:10px}
+#pilihBatal small{display:block;font-weight:400;opacity:.75}
 </style>
 </head>
 <body>
@@ -58,7 +63,7 @@
 
 <div id="app" hidden>
   <nav id="menu">
-    <div class="logoNav"><div class="koin"><div class="isiKoin"><img id="logoNav" alt="Logo PT Tunas Muda"><img class="belakang" alt=""></div></div><h1>AR Tunas Muda <small>v56</small></h1></div>
+    <div class="logoNav"><div class="koin"><div class="isiKoin"><img id="logoNav" alt="Logo PT Tunas Muda"><img class="belakang" alt=""></div></div><h1>AR Tunas Muda <small>v57</small></h1></div>
     <button data-h="dash">🏠 Dashboard</button>
     <button data-h="cust">👥 Customer</button>
     <button data-h="inv">🧾 Invoice</button>
@@ -417,6 +422,12 @@
   </form>
 </dialog>
 <div id="pesan" hidden role="status"></div>
+<div id="pilihBatal" hidden role="dialog" aria-label="Pilihan batal invoice"><div>
+  <b>Batalkan invoice</b><p id="batalNomor"></p>
+  <button type="button" id="batalUlang">1. Salah input, mau input ulang<small>Invoice dihapus, nomornya bisa dipakai lagi</small></button>
+  <button type="button" id="batalTetap">2. Batal permanen<small>Nomor tetap terpakai, nilai jadi 0, tidak masuk PPN</small></button>
+  <button type="button" id="batalTutup">Tidak jadi</button>
+</div></div>
 <div id="pratinjau" hidden role="dialog" aria-label="Pratinjau invoice"><div><div class="prKepala"><b>Pratinjau invoice — belum disimpan</b><span><button type="button" id="prBatal">✎ Perbaiki</button> <button type="button" class="utama" id="prSimpan">✔ Simpan invoice</button></span></div><iframe id="prIsi" title="Isi pratinjau" sandbox=""></iframe></div></div>
 <div id="memuat" hidden role="status"><div><span class="cincin"><img alt=""></span><b>Memproses<i>.</i><i>.</i><i>.</i></b></div></div>
 
