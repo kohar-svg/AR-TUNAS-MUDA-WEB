@@ -416,7 +416,7 @@ function rincianDealer(teks, t) {
     }
     if (!(unit > 0 && jumlah > 0)) return;
     const dealer = (teksSaja[0] || '') + '|' + (teksSaja[1] || '');
-    hasil.push([tgl, b[iB].replace(/[.,]/g, ''), truk, unit, jumlah + subsidi, dealer, lift ? [harga, jumlah, subsidi].join('|') : harga].map(String));
+    hasil.push([tgl, b[iB].replace(/[.,]/g, ''), truk, unit, jumlah + subsidi, dealer, lift ? [harga, jumlah, subsidi, b.find(x => /^RANGE\s*\d+$/i.test(x)) || '', b.find(x => /^CDD/i.test(x)) || ''].join('|') : harga].map(String));
   });
   return hasil;
 }
@@ -465,7 +465,12 @@ function rincianKhusus(teks, t) {
       const j = n.findIndex(v => v >= 1000);
       if (j < 1) return;
       const nama = b.slice(0, i).filter(huruf);
-      hasil.push([tgl, b[i].replace(/[.,]/g, ''), nopol || '', n[j - 1], n[j], nama.slice(-2).join('|'), '']);
+      // Kolom R, M, P, EM1 dibaca dari baris asli karena yang kosong ikut menentukan posisinya
+      const asli = baris.map(x => x.trim()), d = asli.indexOf(b[i]);
+      const k = asli.findIndex((x, p) => p > d && nilai(x) >= 1000);
+      const tipe = k - d === 6 ? asli.slice(d + 1, d + 5) : [];
+      const pas = tipe.reduce((a, x) => a + Number(x || 0), 0) === n[j - 1];
+      hasil.push([tgl, b[i].replace(/[.,]/g, ''), nopol || '', n[j - 1], n[j], nama.slice(-2).join('|'), pas ? tipe.join('|') : '']);
     } else if (t === 'T27') {
       const i = b.findIndex(x => /^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{8,}(\s*[AM]\/T)?$/.test(x));
       // Baris induk dibaca dari teksnya, karena hasil konversi PDF bisa menggabung beberapa isi dalam satu sel
@@ -804,13 +809,13 @@ const KOL = {
   satuan: [['No. Truk',2],['Shipping List',1],['Tanggal',0,null,'d'],['Unit',3,null,'q'],['Harga / Unit',6,null,'p'],['Jumlah',4,null,'j'],['Ket.',5]],
   satuanDO: [['No. Truk',2],['No. DO',1,0],['Shipping List',1,1],['Tanggal',0,null,'d'],['Unit',3,null,'q'],['Harga / Unit',6,null,'p'],['Jumlah',4,null,'j'],['Ket.',5]],
   dealer: [['No. Polisi',2],['BSTK',1],['Tanggal',0,null,'d'],['Nama Dealer',5,0],['Kota',5,1],['Unit',3,null,'q'],['Harga',6,null,'p'],['Jumlah',4,null,'j']],
-  lift: [['No. Polisi',2],['BSTK',1],['Tanggal',0,null,'d'],['Nama Dealer',5,0],['Kota',5,1],['Unit',3,null,'q'],['Harga',6,0,'p'],['Jumlah',6,1,'n'],['Subsidi Lift',6,2,'n'],['Total',4,null,'j']],
+  lift: [['No. Polisi',2],['BSTK',1],['Tanggal',0,null,'d'],['Nama Dealer',5,0],['Kota',5,1],['Unit',3,null,'q'],['Harga',6,0,'p'],['Jumlah',6,1,'n'],['Subsidi Lift',6,2,'n'],['Total',4,null,'j'],['Range',6,3],['Jenis Truk',6,4]],
   kategori: [['No. Polisi',2],['No. SL',1],['Tanggal',0,null,'d'],['Tujuan',5,0],['Kategori',5,2],['Qty',3,null,'q'],['Tarif',6,null,'p'],['Amount',4,null,'j']],
   kategoriKota: [['No. Polisi',2],['No. SJ',1],['Tanggal',0,null,'d'],['Tujuan',5,0],['Kota',5,1],['Kategori',5,2],['Qty',3,null,'q'],['Tarif',6,null,'p'],['Amount',4,null,'j']],
   T52: [['Area',5],['Unit',3,null,'q'],['Jumlah (Rp)',4,null,'n']],
   truk: [['No. Polisi',2],['Jumlah Truk',3,null,'q'],['Jumlah (Rp)',4,null,'n']],
   T25: [['Periode',0],['No. Polisi',2],['Tarif / Truk',6,null,'p'],['Jumlah Truk',3,null,'q'],['Total',4,null,'j'],['Biaya tambahan (No. Polisi kosong)',5]],
-  T26: [['Tanggal',0,null,'d'],['Kota',5,0],['Nama Dealer',5,1],['No. Surat Jalan',1],['No. Polisi',2],['Unit',3,null,'q'],['Jumlah',4,null,'n']],
+  T26: [['Tanggal',0,null,'d'],['Kota',5,0],['Nama Dealer',5,1],['No. Surat Jalan',1],['No. Polisi',2],['Unit',3,null,'q'],['Jumlah',4,null,'n'],['R',6,0,'n'],['M',6,1,'n'],['P',6,2,'n'],['EM1',6,3,'n']],
   T27: [['No SL Fysis',5,0],['Kapal',5,1],['No Container',5,2],['Tgl Shipping',5,3,'d'],['Tipe',1],['@ Cost',6,null,'p'],['Qty',3,null,'q'],['Total',4,null,'j']],
   // T28, T29, T35, T36: sama dengan kolom Excel. Isinya dipetakan oleh keSelSewa / dariSelSewa
   sewa: [['Tanggal',0,null,'w'],['No. Pol',2],['Harga Sewa',4,null,'n'],['Tujuan',5],['Jam Berangkat',6,0,'t'],['Overtime Mulai',6,1,'t'],['Overtime Selesai',6,2,'t'],['Tarif',4,null,'n'],['Ket. (otomatis)',3,null,'k']],
@@ -985,6 +990,37 @@ $('#grid').onkeydown = e => {
   hitung();
 };
 $('#potong').oninput = hitung;
+// Blok dari Excel diisikan ke samping dan ke bawah mulai dari kotak yang dipilih; baris kurang ditambah sendiri
+$('#grid').addEventListener('paste', e => {
+  const awal = e.target.closest('input[data-n]');
+  if (!awal) return;
+  const teks = e.clipboardData.getData('text').replace(/[\r\n]+$/, '');
+  if (!/[\t\n]/.test(teks)) return;
+  e.preventDefault();
+  const kol = KOL[jenisGrid], n0 = Number(awal.dataset.n), r0 = awal.closest('tr').rowIndex;
+  const data = teks.split(/\r?\n/).map(b => b.split('\t').map(x => x.trim()));
+  const kena = kol.slice(n0, n0 + Math.max(...data.map(b => b.length))).map(k => k[3]);
+  data.forEach((b, i) => {
+    if (!$('#grid').rows[r0 + i]) $('#grid').tBodies[0].insertAdjacentHTML('beforeend', barisHtml([]));
+    const tr = $('#grid').rows[r0 + i];
+    b.forEach((v, j) => {
+      const el = tr.querySelector(`input[data-n="${n0 + j}"]`);
+      if (!el || el.readOnly) return;
+      if (el.type === 'date') {
+        const iso = isoTgl(v);
+        if (iso) { el.dataset.asli = v; el.value = iso; return; }
+        if (v) el.type = 'text';
+      }
+      el.value = v;
+      titik(el);
+    });
+    // Jumlah dihitung sendiri bila kolom jumlahnya tidak ikut ditempel
+    const hitungDari = tr.querySelector(`input[data-n="${kol.findIndex((k, n) => n >= n0 && n < n0 + b.length && (k[3] === 'q' || k[3] === 'p'))}"]`);
+    if (hitungDari && !kena.includes('j')) hitungDari.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  kotor = true; hitung(); labelSimpan();
+  pesan(data.length + ' baris ditempel ke tabel');
+});
 function setujuiPratinjau(html, ubah) {
   const kotak = $('#pratinjau');
   $('#prIsi').srcdoc = '<style>body{margin:0;padding:24px;background:#fff}</style>' + html;
@@ -1644,7 +1680,10 @@ async function muatNomor() {
       (b.milik || sup ? `<button type="button" data-lepas="${esc(b.id)}">Lepas</button>` : '') + '</tr>').join('') : '';
   } catch (_) {}
 }
+let sedangAmbil = false;
 onKirim('#fNomor', async (d, f) => {
+  if (sedangAmbil) return;
+  sedangAmbil = true;
   const nama = d.customer.trim().toLowerCase();
   const c = customer.find(x => x.Nama.toLowerCase() === nama);
   if (nama && !c) return pesan('Pilih nama customer dari daftar, atau kosongkan');
@@ -1657,7 +1696,8 @@ onKirim('#fNomor', async (d, f) => {
     $('#hasilNomor').style.color = '#c0262d';
     $('#hasilNomor').textContent = e.message;
   }
-  muatNomor(); // daftar diperbarui di belakang, tombol langsung siap
+  // Tombol baru aktif lagi setelah daftar nomor terkunci tampil
+  try { await muatNomor(); } finally { sedangAmbil = false; }
 });
 $('#tNomor').onclick = async e => {
   const { pakai, lepas } = e.target.dataset;
@@ -2021,10 +2061,18 @@ function cekHarga(rows) {
   let teks = '';
   if (d.length && rows.length && jenisDari(templat(), rows) !== 'sewa') {
     const t = templat(), jenis = jenisDari(t, rows), satuan = KOL[jenis].some(k => k[3] === 'p'), ada = new Set(d.map(h => Number(h.Harga)));
-    const beda = rows.filter(r => !(Number(r[4]) < 0) && !(t === 'T25' && !r[2]))
+    let beda = rows.filter(r => !(Number(r[4]) < 0) && !(t === 'T25' && !r[2]))
       // Di kolom jumlah, angkanya boleh berupa harga satuan dikali banyaknya
       .map(r => satuan ? [angka(String(r[6]).split('|')[0])] : [Number(r[4]), Number(r[4]) / (Number(r[3]) || 1)])
       .filter(v => v[0] > 0 && !v.some(x => ada.has(x))).map(v => v[0]);
+    // T26: baris campuran (mis. REGULAR + PREMIUM) benar bila jumlahnya = tiap tipe x harganya di satu rute
+    if (t === 'T26') {
+      const rute = {};
+      d.forEach(h => (rute[h.Rute] = rute[h.Rute] || {})[rapiKat(h.Catatan)] = Number(h.Harga));
+      const cocok = r => { const n = String(r[6] || '').split('|').map(Number); return n.some(x => x > 0) && Object.values(rute).some(h =>
+        ['REGULAR', 'MEDIUM', 'PREMIUM', 'EMI'].reduce((a, k, i) => a + (n[i] ? n[i] * (h[k] || NaN) : 0), 0) === Number(r[4])); };
+      beda = rows.filter(r => Number(r[4]) > 0 && !cocok(r) && !ada.has(Number(r[4]) / (Number(r[3]) || 1))).map(r => Number(r[4]));
+    }
     if (beda.length) teks = '⚠ Periksa harga: ' + beda.length + ' baris tidak sama dengan daftar harga (Rp ' + [...new Set(beda)].slice(0, 5).map(rp).join(', Rp ') + '). Invoice tetap bisa disimpan.';
   }
   $('#cekHarga').textContent = teks;
@@ -2208,6 +2256,24 @@ $('#tFp').onchange = e => {
   const tr = e.target.closest('tr[data-id]');
   if (tr) fpUbah[tr.dataset.id] = { InvoiceID: tr.dataset.id, NoFaktur: tr.querySelector('.fpNo').value.trim(), Jenis: tr.querySelector('.fpJenis').value };
 };
+// Blok dari Excel diisikan ke bawah mulai dari kotak yang dipilih, satu baris Excel untuk satu invoice
+$('#tFp').addEventListener('paste', e => {
+  if (!e.target.classList.contains('fpNo')) return;
+  const teks = e.clipboardData.getData('text').replace(/[\r\n]+$/, '');
+  if (!/[\t\n]/.test(teks)) return;
+  e.preventDefault();
+  const kotak = [...$('#tFp').querySelectorAll('.fpNo')], mulai = kotak.indexOf(e.target);
+  const baris = teks.split(/\r?\n/);
+  let masuk = 0, lewat = 0;
+  baris.forEach((b, i) => {
+    const el = kotak[mulai + i];
+    const no = b.split('\t').map(x => x.replace(/[\s.\-']/g, '')).find(x => /^\d{16,17}$/.test(x));
+    if (!el || !no) { if (b.trim()) lewat++; return; }
+    el.value = no; masuk++;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  pesan(masuk + ' nomor faktur ditempel' + (lewat ? ', ' + lewat + ' baris tidak terpakai' : '') + '. Cocokkan urutannya, lalu klik Simpan nomor faktur.');
+});
 function tandaiFP(c) { const id = c.closest('tr').dataset.id; c.checked ? fpTidakDicentang.delete(id) : fpTidakDicentang.add(id); }
 $('#fpCocok').onclick = () => {
   const peta = new Map(invoice.filter(x => x.Status !== 'Batal').map(x => [x.NoInvoice.toUpperCase(), x]));
