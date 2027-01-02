@@ -13,7 +13,8 @@ function tandaSibuk(n) { sibuk += n; $('#memuat').hidden = !sibuk; }
 // diam = berjalan di belakang: tanpa layar "Memproses" dan tanpa pesan gagal
 function api(aksi, data, diam) {
   return new Promise((ya, tidak) => {
-    const tanda = !diam && DITANDAI.test(aksi);
+    // Ambil nomor cukup ditandai di tombolnya, layar tidak ditutup
+    const tanda = !diam && aksi !== 'nomor.ambil' && DITANDAI.test(aksi);
     if (tanda) tandaSibuk(1);
     const selesai = () => { if (tanda) tandaSibuk(-1); };
     const gagal = m => {
@@ -2575,13 +2576,13 @@ $('#muatUlang').onclick = async e => {
   const tombol = e.currentTarget, halaman = [...document.querySelectorAll('main section')].find(s => !s.hidden);
   const tambahan = { inv: [muatNomor, muatDraf], manual: [muatM, nomorInfoM], user: [muatUser], revisi: [muatRevisi], wa: [muatWA], ppn: [muatRekonPPN], fp: [muatFP] };
   const asli = tombol.dataset.asli || (tombol.dataset.asli = tombol.innerHTML);
-  tombol.disabled = true; tombol.innerHTML = '<span class="putar"></span>Memuat ulang...'; tandaSibuk(1);
+  tombol.disabled = true; tombol.innerHTML = '<span class="putar"></span>Memuat ulang...'; // berjalan di belakang, layar tetap bisa dipakai
   try {
     await Promise.all([muatAwal(), ...((halaman && tambahan[halaman.id]) || []).map(f => f())]);
     pesan('Data sudah diperbarui');
     tombol.innerHTML = '✔ Selesai';
     setTimeout(() => { if (!tombol.disabled) tombol.innerHTML = asli; }, 2000);
-  } catch (_) { tombol.innerHTML = asli; } finally { tombol.disabled = false; tandaSibuk(-1); }
+  } catch (_) { tombol.innerHTML = asli; } finally { tombol.disabled = false; }
 };
 $('#keluar').addEventListener('click', () => { $('#fNomor').Dari.value = $('#fMNomor').Dari.value = ''; });
 
