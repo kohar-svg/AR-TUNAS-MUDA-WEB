@@ -2279,7 +2279,27 @@ $('#tFp').onchange = e => {
   if (e.target.classList.contains('fpPilih')) return tandaiFP(e.target);
   const tr = e.target.closest('tr[data-id]');
   if (tr) fpUbah[tr.dataset.id] = { InvoiceID: tr.dataset.id, NoFaktur: tr.querySelector('.fpNo').value.trim(), Jenis: tr.querySelector('.fpJenis').value };
+  if (tr && !sedangTempel) simpanFPOtomatis();
 };
+// Nomor faktur langsung tersimpan, sehingga Laporan PPN ikut terisi tanpa menekan tombol Simpan
+let sedangTempel = false, antreFP = Promise.resolve();
+function simpanFPOtomatis() {
+  antreFP = antreFP.then(async () => {
+    const daftar = Object.values(fpUbah).filter(x => /^(\d{16,17})?$/.test(x.NoFaktur.replace(/[\s.\-]/g, '')));
+    if (!daftar.length) return;
+    try { await api('fp.simpan', { daftar }, true); } catch (e) { return pesan('Nomor faktur belum tersimpan: ' + e.message); }
+    daftar.forEach(x => {
+      const baru = Object.assign({}, x, { NoFaktur: x.NoFaktur.replace(/\D/g, '') });
+      faktur = faktur.filter(f => f.InvoiceID !== x.InvoiceID).concat(baru);
+      if (fpUbah[x.InvoiceID] === x) delete fpUbah[x.InvoiceID];
+      // Centang "belum dibuatkan faktur" dilepas, tabel tidak digambar ulang agar posisi ketik tidak hilang
+      const tr = [...$('#tFp').querySelectorAll('tr[data-id]')].find(r => r.dataset.id === x.InvoiceID);
+      if (tr && baru.NoFaktur) tr.querySelector('.fpPilih').checked = false;
+    });
+    tampilPPN();
+    pesan(daftar.length + ' nomor faktur tersimpan');
+  });
+}
 // Blok dari Excel diisikan ke bawah mulai dari kotak yang dipilih, satu baris Excel untuk satu invoice
 $('#tFp').addEventListener('paste', e => {
   if (!e.target.classList.contains('fpNo')) return;
@@ -2288,15 +2308,23 @@ $('#tFp').addEventListener('paste', e => {
   e.preventDefault();
   const kotak = [...$('#tFp').querySelectorAll('.fpNo')], mulai = kotak.indexOf(e.target);
   const baris = teks.split(/\r?\n/);
-  let masuk = 0, lewat = 0;
+  let masuk = 0, lewat = 0, awal = '', akhir = '';
+  sedangTempel = true;
   baris.forEach((b, i) => {
     const el = kotak[mulai + i];
     const no = b.split('\t').map(x => x.replace(/[\s.\-']/g, '')).find(x => /^\d{16,17}$/.test(x));
     if (!el || !no) { if (b.trim()) lewat++; return; }
     el.value = no; masuk++;
+    akhir = el.closest('tr').cells[3].textContent; awal = awal || akhir;
     el.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  pesan(masuk + ' nomor faktur ditempel' + (lewat ? ', ' + lewat + ' baris tidak terpakai' : '') + '. Cocokkan urutannya, lalu klik Simpan nomor faktur.');
+  sedangTempel = false;
+  const ringkas = masuk + ' nomor faktur ditempel' + (lewat ? ', ' + lewat + ' baris tidak terpakai' : '');
+  // Urutan tempelan diperiksa dulu sebelum disimpan
+  setTimeout(() => {
+    if (masuk && confirm(ringkas + ', dari invoice ' + awal + ' sampai ' + akhir + '.\nUrutannya sudah cocok? Klik OK untuk menyimpan.')) simpanFPOtomatis();
+    else pesan(ringkas + '. Belum disimpan.');
+  }, 100);
 });
 function tandaiFP(c) { const id = c.closest('tr').dataset.id; c.checked ? fpTidakDicentang.delete(id) : fpTidakDicentang.add(id); }
 $('#fpCocok').onclick = () => {
